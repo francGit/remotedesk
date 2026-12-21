@@ -232,6 +232,19 @@
     </div>
   </div>
 
+  <!-- ============ PASTE SHEET (when the clipboard cannot be read) ============ -->
+  <div class="sheet-wrap" id="pasteSheet" hidden>
+    <form class="sheet" id="pasteForm" role="dialog" aria-modal="true" aria-labelledby="pasteTitle">
+      <h2 id="pasteTitle">Pegar en el otro equipo</h2>
+      <label class="field-label" for="pasteText">Mantén pulsado aquí y elige «Pegar»</label>
+      <textarea id="pasteText" rows="4" autocomplete="off"></textarea>
+      <div class="row">
+        <button class="btn" type="button" id="pasteCancel">Cancelar</button>
+        <button class="btn primary big" type="submit" style="flex:1">Enviar</button>
+      </div>
+    </form>
+  </div>
+
   <!-- ============ DRAWER (chat + files) ============ -->
   <aside class="drawer" id="drawer" hidden aria-labelledby="drawerTitle">
     <header class="drawer-head">

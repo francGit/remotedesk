@@ -411,10 +411,25 @@ $('tClip').onclick = async () => {
   try {
     text = await navigator.clipboard.readText();
   } catch {}
-  if (!text) return toast('El portapapeles está vacío o no se pudo leer.');
-  invoke('send_clipboard', { session: state.viewer.id, text });
-  toast('Portapapeles enviado');
+  // Phones often refuse to read the clipboard: let the user paste it by hand.
+  if (!text) {
+    $('pasteText').value = '';
+    $('pasteSheet').hidden = false;
+    return $('pasteText').focus();
+  }
+  sendClipboard(text);
 };
+function sendClipboard(text) {
+  invoke('send_clipboard', { session: state.viewer.id, text });
+  toast('Listo: pega en el otro equipo con Ctrl+V / Cmd+V');
+}
+$('pasteForm').onsubmit = (e) => {
+  e.preventDefault();
+  const text = $('pasteText').value;
+  $('pasteSheet').hidden = true;
+  if (text && state.viewer) sendClipboard(text);
+};
+$('pasteCancel').onclick = () => ($('pasteSheet').hidden = true);
 $('tKeyboard').onclick = () => {
   const keys = $('keys');
   keys.hidden = !keys.hidden;
