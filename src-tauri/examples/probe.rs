@@ -1,5 +1,5 @@
 //! Test client: connects to a running RemoteDesk host, authenticates and
-//! reports the video it receives. Usage: probe <config.json of host> [wrong]
+//! reports the video it receives. Usage: probe <config.json of host> [wrong|ask]
 use remotedesk_lib::proto::{self, Answer, Challenge, Input, Msg, Verdict};
 use iroh::{endpoint::presets, Endpoint, SecretKey};
 
@@ -26,11 +26,13 @@ async fn main() -> anyhow::Result<()> {
     send.write_all(&[proto::HELLO]).await?;
     let ch: Challenge = proto::read_msg(&mut recv).await?;
     let proof = proto::proof(&proto::password_key(&password), &ch.nonce, ep.id().as_bytes(), host.as_bytes());
-    proto::write_msg(&mut send, &Answer { proof, viewer_name: "probe".into() }).await?;
+    let ask = args.get(2).map(|s| s == "ask").unwrap_or(false);
+    let t = std::time::Instant::now();
+    proto::write_msg(&mut send, &Answer { proof, viewer_name: "probe".into(), ask }).await?;
     let v: Verdict = proto::read_msg(&mut recv).await?;
-    println!("verdict {:?} host={}", v, ch.host_name);
+    println!("verdict {:?} host={} after {:?}", v, ch.host_name, t.elapsed());
     if !matches!(v, Verdict::Ok) { return Ok(()); }
-    proto::write_msg(&mut send, &Msg::Input(Input::Quality { quality: proto::Quality::Low })).await?;
+    proto::write_msg(&mut send, &Msg::Input(Input::Quality { quality: std::env::var("PROBE_QUALITY").ok().and_then(|q| serde_json::from_value(serde_json::Value::String(q)).ok()).unwrap_or(proto::Quality::Low) })).await?;
     proto::write_msg(&mut send, &Msg::Chat("hola desde probe".into())).await?;
     let mut vs = conn.accept_uni().await?;
     let mut tag = [0u8;1]; vs.read_exact(&mut tag).await?;

@@ -39,8 +39,14 @@ pub async fn connect(app: AppHandle, id: String, password: String, quality: Qual
     send.write_all(&[proto::HELLO]).await?;
     let challenge: Challenge = tokio::time::timeout(Duration::from_secs(20), proto::read_msg(&mut recv)).await??;
     let proof = proto::proof(&proto::password_key(&password), &challenge.nonce, endpoint.id().as_bytes(), remote.as_bytes());
-    proto::write_msg(&mut send, &Answer { proof, viewer_name: crate::device_name() }).await?;
-    match tokio::time::timeout(Duration::from_secs(20), proto::read_msg::<Verdict>(&mut recv)).await?? {
+    let ask = password.trim().is_empty();
+    proto::write_msg(&mut send, &Answer { proof, viewer_name: crate::device_name(), ask }).await?;
+    // Asking waits for a person to click; the host gives up after 30 s.
+    let wait = Duration::from_secs(if ask { 40 } else { 20 });
+    let verdict = tokio::time::timeout(wait, proto::read_msg::<Verdict>(&mut recv))
+        .await
+        .map_err(|_| anyhow!("Nadie respondió en el otro equipo."))??;
+    match verdict {
         Verdict::Ok => {}
         Verdict::Denied(reason) => {
             conn.close(0u32.into(), b"denied");

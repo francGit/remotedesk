@@ -34,7 +34,7 @@ impl Controls {
         self.quality.store(q as u8, Ordering::Relaxed);
         self.keyframe.store(true, Ordering::Relaxed);
     }
-    fn quality(&self) -> Quality {
+    pub(crate) fn quality(&self) -> Quality {
         match self.quality.load(Ordering::Relaxed) {
             0 => Quality::Low,
             2 => Quality::High,
@@ -43,15 +43,15 @@ impl Controls {
     }
 }
 
-struct Profile {
-    max_width: u32,
-    fps: u32,
-    min_bps: u32,
-    start_bps: u32,
-    max_bps: u32,
+pub(crate) struct Profile {
+    pub max_width: u32,
+    pub fps: u32,
+    pub min_bps: u32,
+    pub start_bps: u32,
+    pub max_bps: u32,
 }
 
-fn profile(q: Quality) -> Profile {
+pub(crate) fn profile(q: Quality) -> Profile {
     match q {
         Quality::Low => Profile { max_width: 1280, fps: 12, min_bps: 150_000, start_bps: 700_000, max_bps: 1_500_000 },
         Quality::Auto => Profile { max_width: 1600, fps: 24, min_bps: 250_000, start_bps: 2_000_000, max_bps: 6_000_000 },
@@ -78,26 +78,89 @@ pub fn monitor_names() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Network-paced bitrate: a send that blocks means the link is full.
+pub(crate) struct Pacer {
+    pub bps: u32,
+    window_start: Instant,
+    frames: u32,
+    slow: u32,
+}
+
+impl Pacer {
+    pub fn new(bps: u32) -> Self {
+        Pacer { bps, window_start: Instant::now(), frames: 0, slow: 0 }
+    }
+
+    /// Records one send; every two seconds lowers or raises the bitrate.
+    pub fn sent(&mut self, took: Duration, frame_time: Duration, prof: &Profile) {
+        self.frames += 1;
+        if took > frame_time / 2 {
+            self.slow += 1;
+        }
+        if self.window_start.elapsed() >= Duration::from_secs(2) {
+            if self.slow * 3 > self.frames {
+                self.bps = ((self.bps as f32 * 0.7) as u32).max(prof.min_bps);
+            } else if self.slow == 0 && self.frames > 0 {
+                self.bps = ((self.bps as f32 * 1.15) as u32).min(prof.max_bps);
+            }
+            *self = Pacer { bps: self.bps, ..Pacer::new(0) };
+        }
+    }
+}
+
+/// Builds the 9-byte header plus Annex B payload.
+pub(crate) fn frame(key: bool, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(FRAME_HEADER + data.len());
+    frame.push(if key { FLAG_KEY } else { 0 });
+    frame.extend_from_slice(&(w as u16).to_le_bytes());
+    frame.extend_from_slice(&(h as u16).to_le_bytes());
+    frame.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    frame.extend_from_slice(data);
+    frame
+}
+
+/// Display ID of the monitor at `index` (macOS: CGDirectDisplayID).
+#[cfg(target_os = "macos")]
+pub(crate) fn monitor_id(index: u32) -> Option<u32> {
+    let all = xcap::Monitor::all().ok()?;
+    let n = all.len();
+    all.into_iter().nth((index as usize).min(n.saturating_sub(1)))?.id().ok()
+}
+
 /// Runs on a blocking thread until `stop` is set or the receiver goes away.
+/// Uses the hardware path when it can, else this portable one.
 pub fn run(controls: Arc<Controls>, tx: mpsc::Sender<Vec<u8>>) {
+    #[cfg(target_os = "macos")]
+    if std::env::var("REMOTEDESK_VIDEO").as_deref() != Ok("legacy") {
+        match crate::mac_video::run(&controls, &tx) {
+            Ok(()) => return,
+            Err(e) => tracing::warn!("hardware video unavailable, using software: {e}"),
+        }
+    }
+    run_software(controls, tx)
+}
+
+fn run_software(controls: Arc<Controls>, tx: mpsc::Sender<Vec<u8>>) {
     let mut encoder: Option<(Encoder, u32, u32, u32)> = None; // encoder, width, height, bps
     let mut quality = controls.quality();
-    let mut bps = profile(quality).start_bps;
+    let mut pacer = Pacer::new(profile(quality).start_bps);
     let mut monitor_index = u32::MAX;
     let mut monitor: Option<xcap::Monitor> = None;
+    // Windows: Desktop Duplication (DXGI) streams frames only when the screen
+    // changes and is far faster than a GDI screenshot each tick.
+    #[cfg(windows)]
+    let mut recorder: Option<(xcap::VideoRecorder, xcap::FrameReceiver)> = None;
+    #[cfg(windows)]
+    let mut latest: Option<xcap::Frame> = None;
     let mut last_hash = [0u8; 32];
     let mut last_sent = Instant::now();
-    // Frame-rate bookkeeping for bitrate adaptation.
-    let mut window_start = Instant::now();
-    let mut window_frames = 0u32;
-    let mut window_slow = 0u32;
 
     while !controls.stop.load(Ordering::Relaxed) {
         let tick = Instant::now();
         let q = controls.quality();
         if q != quality {
             quality = q;
-            bps = profile(q).start_bps;
+            pacer = Pacer::new(profile(q).start_bps);
             encoder = None;
         }
         let prof = profile(quality);
@@ -111,23 +174,49 @@ pub fn run(controls: Arc<Controls>, tx: mpsc::Sender<Vec<u8>>) {
             });
             monitor_index = wanted;
             encoder = None;
+            #[cfg(windows)]
+            {
+                recorder = monitor.as_ref().and_then(|m| start_recorder(m, prof.fps));
+                latest = None;
+            }
         }
         let Some(mon) = monitor.as_ref() else {
             std::thread::sleep(Duration::from_millis(500));
             continue;
         };
-        let image = match mon.capture_image() {
-            Ok(img) => img,
-            Err(e) => {
-                tracing::warn!("capture failed: {e}");
-                monitor = None;
-                std::thread::sleep(Duration::from_millis(500));
+        #[cfg(windows)]
+        if let Some((_, frames)) = &recorder {
+            if let Some(f) = frames.try_iter().last() {
+                latest = Some(f);
+            }
+            if latest.is_none() {
+                // Desktop Duplication sends its first frame shortly after starting.
+                sleep_rest(tick, frame_time);
                 continue;
             }
+        }
+        let image;
+        #[cfg(windows)]
+        let from_recorder = latest.as_ref().filter(|f| !f.raw.is_empty()).map(|f| (f.width, f.height, f.raw.as_slice()));
+        #[cfg(not(windows))]
+        let from_recorder: Option<(u32, u32, &[u8])> = None;
+        let (sw, sh, raw) = match from_recorder {
+            Some(f) => f,
+            None => {
+                image = match mon.capture_image() {
+                    Ok(img) => img,
+                    Err(e) => {
+                        tracing::warn!("capture failed: {e}");
+                        monitor = None;
+                        std::thread::sleep(Duration::from_millis(500));
+                        continue;
+                    }
+                };
+                (image.width(), image.height(), image.as_raw().as_slice())
+            }
         };
-        let (sw, sh) = image.dimensions();
         let (tw, th) = target_size(sw, sh, prof.max_width);
-        let rgba = downscale(image.as_raw(), sw, sh, tw, th);
+        let rgba = downscale(raw, sw, sh, tw, th);
 
         let force_key = controls.keyframe.swap(false, Ordering::Relaxed);
         let hash = *blake3::hash(&rgba).as_bytes();
@@ -136,6 +225,7 @@ pub fn run(controls: Arc<Controls>, tx: mpsc::Sender<Vec<u8>>) {
             continue;
         }
 
+        let bps = pacer.bps;
         let rebuild = match &encoder {
             Some((_, w, h, b)) => *w != tw || *h != th || (*b as f32 - bps as f32).abs() / *b as f32 > 0.25,
             None => true,
@@ -174,35 +264,25 @@ pub fn run(controls: Arc<Controls>, tx: mpsc::Sender<Vec<u8>>) {
             continue;
         }
         let key = is_keyframe(&data);
-        let mut frame = Vec::with_capacity(FRAME_HEADER + data.len());
-        frame.push(if key { FLAG_KEY } else { 0 });
-        frame.extend_from_slice(&(tw as u16).to_le_bytes());
-        frame.extend_from_slice(&(th as u16).to_le_bytes());
-        frame.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        frame.extend_from_slice(&data);
-
         let send_start = Instant::now();
-        if tx.blocking_send(frame).is_err() {
+        if tx.blocking_send(frame(key, tw, th, &data)).is_err() {
             return;
         }
         last_sent = Instant::now();
-        window_frames += 1;
-        if send_start.elapsed() > frame_time / 2 {
-            window_slow += 1;
-        }
-
-        // Adapt the bitrate every two seconds.
-        if window_start.elapsed() >= Duration::from_secs(2) {
-            if window_slow * 3 > window_frames {
-                bps = ((bps as f32 * 0.7) as u32).max(prof.min_bps);
-            } else if window_slow == 0 && window_frames > 0 {
-                bps = ((bps as f32 * 1.15) as u32).min(prof.max_bps);
-            }
-            window_start = Instant::now();
-            window_frames = 0;
-            window_slow = 0;
-        }
+        pacer.sent(send_start.elapsed(), frame_time, &prof);
         sleep_rest(tick, frame_time);
+    }
+}
+
+#[cfg(windows)]
+fn start_recorder(mon: &xcap::Monitor, fps: u32) -> Option<(xcap::VideoRecorder, xcap::FrameReceiver)> {
+    let options = xcap::VideoRecorderOptions { fps, captures_cursor: false, channel_capacity: Some(1), ..Default::default() };
+    match mon.video_recorder_with_options(options).and_then(|(rec, rx)| rec.start().map(|_| (rec, rx))) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            tracing::warn!("desktop duplication unavailable, using screenshots: {e}");
+            None
+        }
     }
 }
 
@@ -212,7 +292,7 @@ fn sleep_rest(start: Instant, frame_time: Duration) {
     }
 }
 
-fn target_size(w: u32, h: u32, max_w: u32) -> (u32, u32) {
+pub(crate) fn target_size(w: u32, h: u32, max_w: u32) -> (u32, u32) {
     let tw = w.min(max_w).max(2);
     let th = ((h as u64 * tw as u64) / w.max(1) as u64) as u32;
     (tw & !1, th.max(2) & !1)

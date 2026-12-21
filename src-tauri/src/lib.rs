@@ -5,7 +5,10 @@ pub mod proto;
 mod store;
 
 #[cfg(desktop)]
-mod capture;
+#[doc(hidden)]
+pub mod capture;
+#[cfg(target_os = "macos")]
+mod mac_video;
 #[cfg(any(desktop, target_os = "android"))]
 mod host;
 #[cfg(target_os = "android")]
@@ -36,6 +39,8 @@ pub struct AppState {
     next_session: AtomicU64,
     #[cfg(any(desktop, target_os = "android"))]
     guard: host::Guard,
+    /// The one access request waiting for an answer on this screen.
+    request: Mutex<Option<(u64, tokio::sync::oneshot::Sender<bool>)>>,
 }
 
 impl AppState {
@@ -110,6 +115,7 @@ struct Info {
     name: String,
     password: String,
     allow_access: bool,
+    allow_requests: bool,
     can_host: bool,
     platform: &'static str,
     devices: Vec<Device>,
@@ -131,6 +137,7 @@ async fn info(state: State<'_, AppState>) -> Result<Info, String> {
         name: device_name(),
         password: store.config.password.clone(),
         allow_access: store.config.allow_access,
+        allow_requests: store.config.allow_requests,
         can_host: cfg!(any(desktop, target_os = "android")),
         platform: std::env::consts::OS,
         devices: with_codes(store.config.devices.clone()),
@@ -163,6 +170,23 @@ fn set_allow_access(state: State<'_, AppState>, allow: bool) -> Result<(), Strin
     let mut store = state.store.lock().unwrap();
     store.config.allow_access = allow;
     store.save().map_err(err)
+}
+
+#[tauri::command]
+fn set_allow_requests(state: State<'_, AppState>, allow: bool) -> Result<(), String> {
+    let mut store = state.store.lock().unwrap();
+    store.config.allow_requests = allow;
+    store.save().map_err(err)
+}
+
+/// The person at this screen accepted or rejected an access request.
+#[tauri::command]
+fn answer_request(state: State<'_, AppState>, id: u64, accept: bool) {
+    let mut slot = state.request.lock().unwrap();
+    if slot.as_ref().is_some_and(|(r, _)| *r == id) {
+        let (_, tx) = slot.take().unwrap();
+        let _ = tx.send(accept);
+    }
 }
 
 #[tauri::command]
@@ -207,7 +231,7 @@ struct Connected {
 async fn connect(app: AppHandle, id: String, password: String, quality: Quality, frames: Channel<InvokeResponseBody>) -> Result<Connected, String> {
     client::connect(app, id, password, quality, frames).await.map(|(session, id)| Connected { session, id: id.to_string() }).map_err(|e| {
         let msg = e.to_string();
-        if msg.contains("No se") || msg.contains("Contraseña") || msg.contains("ID") || msg.contains("acceso") || msg.contains("intentos") || msg.contains("mismo") {
+        if msg.contains("No se") || msg.contains("Contraseña") || msg.contains("ID") || msg.contains("acceso") || msg.contains("intentos") || msg.contains("mismo") || msg.contains("rechaz") || msg.contains("respond") || msg.contains("solicitud") {
             msg
         } else {
             format!("No se pudo conectar: {msg}")
@@ -394,6 +418,7 @@ pub fn run() {
                 next_session: AtomicU64::new(0),
                 #[cfg(any(desktop, target_os = "android"))]
                 guard: host::Guard::default(),
+                request: Mutex::new(None),
             });
             #[cfg(desktop)]
             setup_tray(app)?;
@@ -414,6 +439,8 @@ pub fn run() {
             wait_online,
             set_password,
             set_allow_access,
+            set_allow_requests,
+            answer_request,
             save_device,
             remove_device,
             connect,

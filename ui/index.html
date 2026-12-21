@@ -69,7 +69,8 @@
             </div>
             <div class="field">
               <label class="field-label" for="peerPw">Contraseña</label>
-              <input id="peerPw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+              <input id="peerPw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Vacía: pedir acceso" aria-describedby="pwHint">
+              <p class="field-hint" id="pwHint">Sin contraseña, el otro equipo recibe un aviso para aceptarte.</p>
             </div>
           </div>
           <div class="opts">
@@ -119,6 +120,7 @@
             <span class="stat-value" id="accessText">Permitido</span>
           </label>
           <p class="stat-note">Apagado, nadie entra aunque tenga la contraseña.</p>
+          <label class="check"><input type="checkbox" id="allowRequests" checked> Pedir acceso sin contraseña</label>
         </article>
         <article class="stat warn" id="perm" hidden>
           <span class="stat-ico"><svg class="ico"><use href="#i-alert"/></svg></span>
@@ -247,6 +249,19 @@
         <button class="btn primary big" type="submit" style="flex:1">Enviar</button>
       </div>
     </form>
+  </div>
+
+  <!-- ============ ACCESS REQUEST (someone asks without the password) ============ -->
+  <div class="sheet-wrap" id="reqSheet" hidden>
+    <div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="reqTitle" aria-describedby="reqText">
+      <h2 id="reqTitle"><span id="reqName"></span> quiere conectarse</h2>
+      <p id="reqText">Podrá ver tu pantalla y usar tu teclado y ratón. Acepta solo si sabes quién es.</p>
+      <p class="req-id">ID <span class="mono" id="reqCode"></span> · <span id="reqLeft">30</span> s</p>
+      <div class="row">
+        <button class="btn big" type="button" id="reqNo" style="flex:1">Rechazar</button>
+        <button class="btn primary big" type="button" id="reqYes" style="flex:1">Aceptar</button>
+      </div>
+    </div>
   </div>
 
   <!-- ============ DRAWER (chat + files) ============ -->

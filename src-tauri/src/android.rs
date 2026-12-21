@@ -116,6 +116,11 @@ pub fn accessibility_enabled() -> bool {
     with_env(|env, class| env.call_static_method(class, "accessibilityEnabled", "()Z", &[])?.z()).unwrap_or(false)
 }
 
+/// Someone asked to connect: tell the phone's user even if the app is in the background.
+pub fn notify_request(name: &str) {
+    call_str("notifyRequest", name);
+}
+
 pub fn open_accessibility_settings() {
     let _ = call("openAccessibilitySettings", "()V", &[]);
 }

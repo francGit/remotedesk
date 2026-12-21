@@ -412,6 +412,8 @@ select { width: auto; padding-right: 8px; }
 .sens { display: grid; gap: 8px; }
 .sens .field-label { color: var(--ink-3); }
 .sheet .btn.primary { background: var(--ink); border-color: var(--ink); }
+.req-id { font-size: 14px; color: var(--ink-3); }
+.field-hint { font-size: 13px; color: var(--ink-3); margin-top: 6px; }
 .sheet textarea { font: inherit; width: 100%; border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; resize: none; background: #f7f6f3; }
 
 @media (prefers-reduced-motion: reduce) {

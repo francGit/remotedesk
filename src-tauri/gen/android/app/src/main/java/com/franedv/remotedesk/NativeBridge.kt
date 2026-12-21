@@ -69,6 +69,36 @@ object NativeBridge {
         main.post { input()?.typeText(text) }
     }
 
+    /** Someone asked to connect: if the app is hidden, a notification brings it back. */
+    @JvmStatic
+    fun notifyRequest(name: String) {
+        if (MainActivity.visible) return
+        main.post {
+            val nm = app.getSystemService(android.app.NotificationManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(android.app.NotificationChannel("ask", "Solicitudes de conexión", android.app.NotificationManager.IMPORTANCE_HIGH))
+            }
+            val open = android.app.PendingIntent.getActivity(
+                app, 3,
+                Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                android.app.PendingIntent.FLAG_IMMUTABLE,
+            )
+            nm.notify(
+                43,
+                androidx.core.app.NotificationCompat.Builder(app, "ask")
+                    .setSmallIcon(android.R.drawable.presence_video_online)
+                    .setContentTitle("$name quiere conectarse")
+                    .setContentText("Toca para aceptar o rechazar (30 s)")
+                    .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+                    .setTimeoutAfter(30_000)
+                    .setAutoCancel(true)
+                    .setContentIntent(open)
+                    .build(),
+            )
+        }
+    }
+
     @JvmStatic
     fun accessibilityEnabled(): Boolean = InputService.instance != null
 

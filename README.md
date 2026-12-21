@@ -65,6 +65,7 @@ En la sesión, la etiqueta arriba a la izquierda dice `Directo` o `Relay` y la l
 
 - En el equipo a controlar: abre RemoteDesk y lee el **ID de 9 números** y la **contraseña** (o «Copiar ID»).
 - En el otro equipo o el celular: escribe el ID, escribe la contraseña y pulsa **Conectar**.
+  Sin contraseña, el botón dice **Pedir acceso**: al otro equipo le aparece un aviso y entras solo si pulsa **Aceptar** (30 s para responder). Se puede desactivar en «Pedir acceso sin contraseña».
   Con «Guardar en Mis equipos», la próxima vez entras con un toque (acceso desatendido).
 - «Fijar» pone una contraseña fija; el botón de recargar genera otra al azar.
 - Cerrar la ventana la oculta: sigue accesible desde el icono de la barra de menús / bandeja.
@@ -111,6 +112,7 @@ una segunda copia con otra identidad.
 ## Estructura
 
 - `src-tauri/src/proto.rs` — protocolo (ALPN `remotedesk/1`, prueba de contraseña con BLAKE3 ligada al nonce y a ambos IDs).
+- `mac_video.rs` — Mac: captura con ScreenCaptureKit y H.264 por hardware (VideoToolbox), con respaldo automático al camino por software.
 - `host.rs` / `capture.rs` — captura (xcap), H.264 (OpenH264) con bitrate adaptativo, entrada (enigo), freno a fuerza bruta.
 - `android.rs` + `gen/android/.../*.kt` — Android controlado: MediaProjection, H.264 por hardware (MediaCodec) y toques por Accesibilidad.
 - `client.rs` — lado que controla; el video se decodifica en la página con WebCodecs.

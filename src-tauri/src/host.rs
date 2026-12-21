@@ -11,7 +11,7 @@ use anyhow::{anyhow, Result};
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use iroh::endpoint::Connection;
 use rand::RngCore;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[cfg(desktop)]
 use crate::capture::{self, Controls};
@@ -71,6 +71,57 @@ fn android_busy() -> bool {
     false
 }
 
+/// Shows "X wants to connect" on this screen and waits for Accept or Reject.
+async fn ask(app: &AppHandle, conn: &Connection, viewer: [u8; 32], name: &str) -> Verdict {
+    #[derive(serde::Serialize, Clone)]
+    struct Request<'a> {
+        id: u64,
+        name: &'a str,
+        code: String,
+    }
+    let state = app.state::<AppState>();
+    let id = state.next_session.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1_000_000;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    {
+        let mut slot = state.request.lock().unwrap();
+        if slot.is_some() {
+            return Verdict::Denied("Ese equipo está respondiendo otra solicitud. Prueba en un momento.".into());
+        }
+        *slot = Some((id, tx));
+    }
+    // Each request counts like a wrong password until accepted: limits prompt spam.
+    if let Err(wait) = state.guard.begin(viewer) {
+        state.request.lock().unwrap().take();
+        return Verdict::Denied(format!("Demasiadas solicitudes. Espera {} s.", wait.as_secs() + 1));
+    }
+    let code = iroh::EndpointId::from_bytes(&viewer).map(|v| crate::shortid::format(crate::shortid::code_for(&v))).unwrap_or_default();
+    let _ = app.emit("request", Request { id, name, code });
+    #[cfg(desktop)]
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    }
+    #[cfg(target_os = "android")]
+    crate::android::notify_request(name);
+    let answer = tokio::select! {
+        a = rx => a.ok(),
+        _ = tokio::time::sleep(Duration::from_secs(30)) => None,
+        _ = conn.closed() => None,
+    };
+    state.request.lock().unwrap().take_if(|(r, _)| *r == id);
+    let _ = app.emit("request-closed", id);
+    match answer {
+        Some(true) => {
+            state.guard.clear(&viewer);
+            Verdict::Ok
+        }
+        Some(false) => Verdict::Denied("El otro equipo rechazó la conexión.".into()),
+        None => Verdict::Denied("Nadie respondió en el otro equipo.".into()),
+    }
+}
+
 pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     let state = app.state::<AppState>();
     let viewer = *conn.remote_id().as_bytes();
@@ -88,14 +139,19 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     proto::write_msg(&mut send, &Challenge { nonce, host_name }).await?;
     let answer: Answer = tokio::time::timeout(Duration::from_secs(30), proto::read_msg(&mut recv)).await??;
 
-    let (allowed, key) = {
+    let (allowed, requests, key) = {
         let store = state.store.lock().unwrap();
-        (store.config.allow_access, proto::password_key(&store.config.password))
+        (store.config.allow_access, store.config.allow_requests, proto::password_key(&store.config.password))
     };
+    let viewer_name = answer.viewer_name.chars().take(64).collect::<String>();
     let verdict = if !allowed {
         Verdict::Denied("El acceso remoto está desactivado en ese equipo.".into())
     } else if cfg!(target_os = "android") && android_busy() {
         Verdict::Denied("Este celular ya está compartiendo pantalla con otro equipo.".into())
+    } else if answer.ask && !requests {
+        Verdict::Denied("Ese equipo no acepta solicitudes: escribe su contraseña.".into())
+    } else if answer.ask {
+        ask(&app, &conn, viewer, &viewer_name).await
     } else if let Err(wait) = state.guard.begin(viewer) {
         Verdict::Denied(format!("Demasiados intentos. Espera {} s.", wait.as_secs() + 1))
     } else if blake3::Hash::from(proto::proof(&key, &nonce, &viewer, &host)) == blake3::Hash::from(answer.proof) {
@@ -117,7 +173,6 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     #[cfg(target_os = "android")]
     let mut rx = crate::android::start_capture(proto::Quality::Auto)?;
     let out = peer::spawn_writer(send);
-    let viewer_name = answer.viewer_name.chars().take(64).collect::<String>();
     let id = state.add_session(Session { role: Role::Host, peer_name: viewer_name.clone(), conn: conn.clone(), out: out.clone() });
     peer::emit(&app, id, Event::Started { role: Role::Host, peer: viewer_name });
     peer::spawn_path_reporter(app.clone(), id, conn.clone());

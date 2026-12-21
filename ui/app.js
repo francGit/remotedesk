@@ -71,6 +71,7 @@ async function loadInfo() {
   $('pageSub').textContent = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
   $('myPw').textContent = info.password;
   $('allowAccess').checked = info.allowAccess;
+  $('allowRequests').checked = info.allowRequests;
   $('accessText').textContent = info.allowAccess ? 'Permitido' : 'Bloqueado';
   $('qr').innerHTML = info.qr;
   $('hostPart').hidden = !info.canHost;
@@ -189,6 +190,38 @@ $('pwForm').onsubmit = async (e) => {
   }
 };
 $('allowAccess').onchange = (e) => invoke('set_allow_access', { allow: e.target.checked });
+$('allowRequests').onchange = (e) => invoke('set_allow_requests', { allow: e.target.checked });
+
+/* ---------------- access requests (no password, a person accepts) ---------------- */
+
+let request = null;
+T.event.listen('request', ({ payload: r }) => {
+  clearInterval(request?.timer);
+  request = { id: r.id, left: 30 };
+  $('reqName').textContent = r.name || 'Otro equipo';
+  $('reqCode').textContent = r.code;
+  $('reqLeft').textContent = '30';
+  $('reqSheet').hidden = false;
+  request.timer = setInterval(() => {
+    $('reqLeft').textContent = String(Math.max(0, --request.left));
+  }, 1000);
+  $('reqNo').focus();
+});
+T.event.listen('request-closed', ({ payload: id }) => {
+  if (request?.id === id) closeRequest();
+});
+function closeRequest() {
+  clearInterval(request?.timer);
+  request = null;
+  $('reqSheet').hidden = true;
+}
+function answerRequest(accept) {
+  if (!request) return;
+  invoke('answer_request', { id: request.id, accept });
+  closeRequest();
+}
+$('reqYes').onclick = () => answerRequest(true);
+$('reqNo').onclick = () => answerRequest(false);
 document.querySelectorAll('[data-perm]').forEach((b) => {
   b.onclick = () => invoke('request_permission', { kind: b.dataset.perm });
 });
@@ -203,9 +236,7 @@ $('connectForm').onsubmit = (e) => {
   const id = $('peerId').value.trim();
   const pw = $('peerPw').value;
   $('peerId').setAttribute('aria-invalid', String(!id));
-  $('peerPw').setAttribute('aria-invalid', String(!pw));
   if (!id) return showConnectError('Escribe el ID de 9 números del otro equipo.', $('peerId'));
-  if (!pw) return showConnectError('Escribe la contraseña que aparece en el otro equipo.', $('peerPw'));
   startConnect(id, pw, $('remember').checked);
 };
 function showConnectError(msg, field) {
@@ -218,7 +249,7 @@ async function startConnect(id, password, remember) {
   $('connectError').textContent = '';
   btn.disabled = true;
   btn.classList.add('loading');
-  btn.textContent = 'Buscando equipo…';
+  btn.textContent = password ? 'Buscando equipo…' : 'Esperando que te acepten…';
   const quality = $('quality').value;
   const channel = new T.core.Channel();
   const video = new VideoSink($('screen'));
@@ -234,9 +265,15 @@ async function startConnect(id, password, remember) {
   } finally {
     btn.disabled = false;
     btn.classList.remove('loading');
-    btn.textContent = 'Conectar';
+    connectLabel();
   }
 }
+// An empty password means "ask the other screen to accept".
+function connectLabel() {
+  if (!$('connectBtn').disabled) $('connectBtn').textContent = $('peerPw').value ? 'Conectar' : 'Pedir acceso';
+}
+$('peerPw').addEventListener('input', connectLabel);
+connectLabel();
 
 /* ---------------- video (WebCodecs H.264) ---------------- */
 

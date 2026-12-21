@@ -37,6 +37,17 @@ enigo = "0.6"
 openh264 = "0.9"
 arboard = { version = "3", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSError", "NSString"] }
+objc2-core-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-video-toolbox = "0.3"
+objc2-screen-capture-kit = "0.3"
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
@@ -47,3 +58,4 @@ codegen-units = 4
 strip = true
 
 [dev-dependencies]
+cpu-time = "1"

@@ -77,6 +77,9 @@ pub struct Challenge {
 pub struct Answer {
     pub proof: [u8; 32],
     pub viewer_name: String,
+    /// No password: ask the person at the host to accept.
+    #[serde(default)]
+    pub ask: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

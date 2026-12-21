@@ -24,6 +24,9 @@ pub struct Config {
     pub password: String,
     #[serde(default = "yes")]
     pub allow_access: bool,
+    /// Others may ask to connect without the password; someone must accept.
+    #[serde(default = "yes")]
+    pub allow_requests: bool,
     #[serde(default)]
     pub devices: Vec<Device>,
 }
@@ -47,6 +50,7 @@ impl Store {
                 secret_key: hex(&iroh::SecretKey::generate().to_bytes()),
                 password: random_password(),
                 allow_access: true,
+                allow_requests: true,
                 devices: Vec::new(),
             },
         };
