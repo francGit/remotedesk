@@ -93,15 +93,16 @@
             <div><dt>Tu ID</dt><dd class="big-code" id="myCode">— — —</dd></div>
             <div><dt>Contraseña</dt><dd class="big-code pw" id="myPw">——</dd></div>
           </dl>
+          <p class="field-hint" id="fixedNote" hidden>También funciona tu contraseña fija (guardada, oculta). <button class="link-btn" id="clearPw" type="button">Quitar</button></p>
           <div class="share-actions">
             <button class="btn ghost" id="copyId"><svg class="ico"><use href="#i-copy"/></svg>Copiar ID</button>
             <button class="btn ghost" id="newPw"><svg class="ico"><use href="#i-refresh"/></svg>Otra contraseña</button>
             <button class="btn ghost" id="editPw">Fijar contraseña</button>
           </div>
           <form class="pw-form" id="pwForm" hidden>
-            <label class="field-label" for="pwInput">Contraseña fija (mín. 6 caracteres)</label>
+            <label class="field-label" for="pwInput">Contraseña fija (mín. 6 caracteres). Funciona junto a la automática.</label>
             <div class="row">
-              <input id="pwInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="6" required>
+              <input id="pwInput" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="6" required>
               <button class="btn primary" type="submit">Guardar</button>
             </div>
             <p class="form-error" id="pwError" role="alert"></p>

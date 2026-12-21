@@ -11,7 +11,7 @@ async fn main() -> anyhow::Result<()> {
     let mut b = [0u8; 32];
     for i in 0..32 { b[i] = u8::from_str_radix(&hex[i*2..i*2+2], 16)?; }
     let host = SecretKey::from_bytes(&b).public();
-    let password = if args.get(2).map(|s| s == "wrong").unwrap_or(false) { "nope".to_string() } else { cfg["password"].as_str().unwrap().to_string() };
+    let password = if args.get(2).map(|s| s == "wrong").unwrap_or(false) { "nope".to_string() } else if let Ok(p) = std::env::var("PROBE_PASSWORD") { p } else { cfg["password"].as_str().unwrap().to_string() };
     let ep = Endpoint::builder(presets::N0).alpns(vec![]).bind().await?;
     let code = remotedesk_lib::shortid::code_for(&host);
     println!("short id {}", remotedesk_lib::shortid::format(code));

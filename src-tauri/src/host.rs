@@ -139,9 +139,17 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     proto::write_msg(&mut send, &Challenge { nonce, host_name }).await?;
     let answer: Answer = tokio::time::timeout(Duration::from_secs(30), proto::read_msg(&mut recv)).await??;
 
-    let (allowed, requests, key) = {
+    // The automatic password and, if set, the fixed one.
+    let (allowed, requests, keys) = {
         let store = state.store.lock().unwrap();
-        (store.config.allow_access, store.config.allow_requests, proto::password_key(&store.config.password))
+        let mut keys = vec![proto::password_key(&store.config.password)];
+        let fixed: Vec<u8> = (0..store.config.fixed_key.len() / 2)
+            .filter_map(|i| u8::from_str_radix(store.config.fixed_key.get(i * 2..i * 2 + 2)?, 16).ok())
+            .collect();
+        if let Ok(fixed) = fixed.try_into() {
+            keys.push(fixed);
+        }
+        (store.config.allow_access, store.config.allow_requests, keys)
     };
     let viewer_name = answer.viewer_name.chars().take(64).collect::<String>();
     let verdict = if !allowed {
@@ -154,7 +162,7 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
         ask(&app, &conn, viewer, &viewer_name).await
     } else if let Err(wait) = state.guard.begin(viewer) {
         Verdict::Denied(format!("Demasiados intentos. Espera {} s.", wait.as_secs() + 1))
-    } else if blake3::Hash::from(proto::proof(&key, &nonce, &viewer, &host)) == blake3::Hash::from(answer.proof) {
+    } else if keys.iter().any(|key| blake3::Hash::from(proto::proof(key, &nonce, &viewer, &host)) == blake3::Hash::from(answer.proof)) {
         state.guard.clear(&viewer);
         Verdict::Ok
     } else {

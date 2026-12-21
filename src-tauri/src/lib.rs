@@ -114,6 +114,7 @@ struct Info {
     code: String,
     name: String,
     password: String,
+    has_fixed: bool,
     allow_access: bool,
     allow_requests: bool,
     can_host: bool,
@@ -136,6 +137,7 @@ async fn info(state: State<'_, AppState>) -> Result<Info, String> {
         code,
         name: device_name(),
         password: store.config.password.clone(),
+        has_fixed: !store.config.fixed_key.is_empty(),
         allow_access: store.config.allow_access,
         allow_requests: store.config.allow_requests,
         can_host: cfg!(any(desktop, target_os = "android")),
@@ -152,17 +154,27 @@ async fn wait_online(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(tokio::time::timeout(std::time::Duration::from_secs(20), ep.online()).await.is_ok())
 }
 
+/// New automatic password; the fixed one, if any, keeps working.
 #[tauri::command]
-fn set_password(state: State<'_, AppState>, password: Option<String>) -> Result<String, String> {
-    let password = match password.map(|p| p.trim().to_string()) {
-        Some(p) if p.chars().count() < 6 => return Err("Usa al menos 6 caracteres.".into()),
-        Some(p) => p,
-        None => store::random_password(),
-    };
+fn set_password(state: State<'_, AppState>) -> Result<String, String> {
+    let password = store::random_password();
     let mut store = state.store.lock().unwrap();
     store.config.password = password.clone();
     store.save().map_err(err)?;
     Ok(password)
+}
+
+/// Sets (Some) or removes (None) the fixed password.
+#[tauri::command]
+fn set_fixed_password(state: State<'_, AppState>, password: Option<String>) -> Result<(), String> {
+    let key = match password.map(|p| p.trim().to_string()) {
+        Some(p) if p.chars().count() < 6 => return Err("Usa al menos 6 caracteres.".into()),
+        Some(p) => store::hex(&proto::password_key(&p)),
+        None => String::new(),
+    };
+    let mut store = state.store.lock().unwrap();
+    store.config.fixed_key = key;
+    store.save().map_err(err)
 }
 
 #[tauri::command]
@@ -438,6 +450,7 @@ pub fn run() {
             info,
             wait_online,
             set_password,
+            set_fixed_password,
             set_allow_access,
             set_allow_requests,
             answer_request,

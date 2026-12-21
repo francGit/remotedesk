@@ -21,7 +21,12 @@ pub struct Device {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     secret_key: String,
+    /// The automatic password, shown on screen.
     pub password: String,
+    /// The fixed password, valid alongside the automatic one. Only its derived
+    /// key is kept (hex), so it never shows on screen or in this file.
+    #[serde(default)]
+    pub fixed_key: String,
     #[serde(default = "yes")]
     pub allow_access: bool,
     /// Others may ask to connect without the password; someone must accept.
@@ -49,6 +54,7 @@ impl Store {
             Err(_) => Config {
                 secret_key: hex(&iroh::SecretKey::generate().to_bytes()),
                 password: random_password(),
+                fixed_key: String::new(),
                 allow_access: true,
                 allow_requests: true,
                 devices: Vec::new(),
@@ -78,12 +84,13 @@ impl Store {
 
 /// Eight characters without look-alikes (0/O, 1/l/I).
 pub fn random_password() -> String {
-    const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    // No look-alikes (0/O, 1/l/I); 10 of 55 symbols ≈ 58 bits.
+    const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut rng = rand::thread_rng();
-    (0..8).map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char).collect()
+    (0..10).map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char).collect()
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

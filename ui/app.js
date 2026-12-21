@@ -70,6 +70,7 @@ async function loadInfo() {
   $('myName').textContent = info.name;
   $('pageSub').textContent = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
   $('myPw').textContent = info.password;
+  showFixed(info.hasFixed);
   $('allowAccess').checked = info.allowAccess;
   $('allowRequests').checked = info.allowRequests;
   $('accessText').textContent = info.allowAccess ? 'Permitido' : 'Bloqueado';
@@ -169,8 +170,17 @@ function selectView(name) {
 }
 document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => selectView(b.dataset.go)));
 $('newPw').onclick = async () => {
-  $('myPw').textContent = await invoke('set_password', { password: null });
-  toast('Nueva contraseña');
+  $('myPw').textContent = await invoke('set_password');
+  toast('Nueva contraseña automática');
+};
+function showFixed(has) {
+  $('fixedNote').hidden = !has;
+  $('editPw').textContent = has ? 'Cambiar contraseña fija' : 'Fijar contraseña';
+}
+$('clearPw').onclick = async () => {
+  await invoke('set_fixed_password', { password: null });
+  showFixed(false);
+  toast('Contraseña fija quitada');
 };
 $('editPw').onclick = () => {
   const f = $('pwForm');
@@ -180,7 +190,8 @@ $('editPw').onclick = () => {
 $('pwForm').onsubmit = async (e) => {
   e.preventDefault();
   try {
-    $('myPw').textContent = await invoke('set_password', { password: $('pwInput').value });
+    await invoke('set_fixed_password', { password: $('pwInput').value });
+    showFixed(true);
     $('pwForm').hidden = true;
     $('pwError').textContent = '';
     $('pwInput').value = '';

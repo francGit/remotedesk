@@ -1,6 +1,6 @@
 [package]
 name = "remotedesk"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 authors = ["Francisco Muñetón <https://franmudev.netlify.app/>"]
 homepage = "https://franmudev.netlify.app/"

@@ -35,6 +35,8 @@ xattr -dr com.apple.quarantine /Applications/RemoteDesk.app
 2. Si aparece **Windows protegió tu PC** (SmartScreen), pulsa **Más información › Ejecutar de todas formas**.
 3. Abre RemoteDesk desde el menú Inicio. No necesita permisos extra.
 
+**Sin instalar:** descarga `RemoteDesk-windows-x64-portable.exe` y ábrelo directamente (desde el escritorio o una USB). Funciona igual; solo no crea acceso en el menú Inicio. Usa el WebView2 que ya trae Windows 10/11.
+
 ### Android 7 o más nuevo
 
 1. Descarga `RemoteDesk-android-arm64.apk` en el celular.
@@ -67,7 +69,8 @@ En la sesión, la etiqueta arriba a la izquierda dice `Directo` o `Relay` y la l
 - En el otro equipo o el celular: escribe el ID, escribe la contraseña y pulsa **Conectar**.
   Sin contraseña, el botón dice **Pedir acceso**: al otro equipo le aparece un aviso y entras solo si pulsa **Aceptar** (30 s para responder). Se puede desactivar en «Pedir acceso sin contraseña».
   Con «Guardar en Mis equipos», la próxima vez entras con un toque (acceso desatendido).
-- «Fijar» pone una contraseña fija; el botón de recargar genera otra al azar.
+- La contraseña automática (10 caracteres al azar) se ve en pantalla; «Otra contraseña» genera una nueva.
+- «Fijar contraseña» guarda una contraseña fija que funciona **junto** a la automática. No se muestra en pantalla ni se guarda en texto: solo su huella cifrada. «Quitar» la borra.
 - Cerrar la ventana la oculta: sigue accesible desde el icono de la barra de menús / bandeja.
 
 Celular, modo **Trackpad** (por defecto): deslizar un dedo mueve el puntero, tocar = clic,
