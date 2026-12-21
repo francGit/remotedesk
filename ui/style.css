@@ -184,6 +184,9 @@ select { width: auto; padding-right: 8px; }
 .device .btn.dark { min-height: 40px; }
 .device.confirm .icon-btn { color: #fff; background: var(--coral); border-color: var(--coral); }
 .empty { color: var(--ink-3); padding: 8px 18px 16px; font-size: 14px; }
+.credit { text-align: center; font-size: 13px; color: var(--ink-3); padding: 4px 0 8px; }
+.credit a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); }
+.credit a:hover { color: var(--coral-ink); text-decoration-color: currentColor; }
 
 /* ---------- tab bar (phones) ---------- */
 .tabbar {

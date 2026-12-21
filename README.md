@@ -69,3 +69,7 @@ una segunda copia con otra identidad.
 - No hay audio ni control de la pantalla de inicio de sesión / UAC de Windows (necesitaría un servicio del sistema).
 - La contraseña de los equipos guardados se guarda en texto plano en la carpeta de datos de la app (permisos 600).
 - Los relays de n0 son gratuitos y públicos pero sin garantía de servicio.
+
+---
+
+Desarrollado por **[Francisco Muñetón](https://franmudev.netlify.app/)** · https://franmudev.netlify.app/

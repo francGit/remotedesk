@@ -34,6 +34,12 @@
     ],
     "macOS": {
       "minimumSystemVersion": "13.3"
-    }
+    },
+    "publisher": "Francisco Muñetón",
+    "copyright": "© 2026 Francisco Muñetón · https://franmudev.netlify.app/",
+    "homepage": "https://franmudev.netlify.app/",
+    "category": "Utility",
+    "shortDescription": "Escritorio remoto P2P sin servidores",
+    "longDescription": "RemoteDesk: controla tus equipos desde Mac, Windows o Android. Desarrollado por Francisco Muñetón (https://franmudev.netlify.app/)."
   }
 }

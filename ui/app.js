@@ -952,6 +952,14 @@ function renderHostBanner() {
   el.hidden = false;
 }
 
+/* Links that leave the app open in the system browser. */
+document.querySelectorAll('a[data-external]').forEach((a) => {
+  a.onclick = (e) => {
+    e.preventDefault();
+    (T.opener?.openUrl(a.href) ?? Promise.reject()).catch(() => window.open(a.href, '_blank'));
+  };
+});
+
 /* ---------------- events from Rust ---------------- */
 
 T.event.listen('session', ({ payload: ev }) => {
