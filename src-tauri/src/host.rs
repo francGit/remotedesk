@@ -1,6 +1,6 @@
 //! The side being controlled (macOS and Windows).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 #[cfg(desktop)]
 use std::sync::{atomic::Ordering, Arc};
 use std::sync::Mutex;
@@ -21,31 +21,54 @@ use crate::proto::{self, Answer, Challenge, Input, Msg, Verdict};
 use crate::proto::MouseButton;
 use crate::AppState;
 
-/// Failed attempts per viewer, to slow down password guessing.
+/// Failed attempts, to slow down password guessing: per viewer, and in
+/// total, because an attacker can make a new viewer ID for every try.
 #[derive(Default)]
 pub struct Guard {
     failures: Mutex<HashMap<[u8; 32], (u32, Instant)>>,
+    recent: Mutex<VecDeque<Instant>>,
 }
 
+/// At most this many wrong passwords in GLOBAL_WINDOW, from anyone.
+const GLOBAL_LIMIT: usize = 20;
+const GLOBAL_WINDOW: Duration = Duration::from_secs(10 * 60);
+
 impl Guard {
-    fn locked_for(&self, id: &[u8; 32]) -> Option<Duration> {
-        let map = self.failures.lock().unwrap();
-        let (count, at) = map.get(id)?;
-        if *count < 3 {
-            return None;
-        }
-        let wait = Duration::from_secs(5u64 << (*count - 3).min(8));
-        wait.checked_sub(at.elapsed())
-    }
-    fn fail(&self, id: [u8; 32]) {
+    /// Counts an attempt as failed before the password is checked, so
+    /// parallel connections cannot slip past the limits; `clear` undoes it.
+    fn begin(&self, id: [u8; 32]) -> Result<(), Duration> {
         let mut map = self.failures.lock().unwrap();
+        let mut recent = self.recent.lock().unwrap();
+        while recent.front().is_some_and(|t| t.elapsed() > GLOBAL_WINDOW) {
+            recent.pop_front();
+        }
+        if recent.len() >= GLOBAL_LIMIT {
+            return Err(GLOBAL_WINDOW.saturating_sub(recent[0].elapsed()));
+        }
         let entry = map.entry(id).or_insert((0, Instant::now()));
+        if entry.0 >= 3 {
+            let wait = Duration::from_secs(5u64 << (entry.0 - 3).min(8));
+            if let Some(left) = wait.checked_sub(entry.1.elapsed()) {
+                return Err(left);
+            }
+        }
         entry.0 += 1;
         entry.1 = Instant::now();
+        recent.push_back(Instant::now());
+        Ok(())
     }
+
     fn clear(&self, id: &[u8; 32]) {
         self.failures.lock().unwrap().remove(id);
+        self.recent.lock().unwrap().pop_back();
     }
+}
+
+fn android_busy() -> bool {
+    #[cfg(target_os = "android")]
+    return crate::android::busy();
+    #[allow(unreachable_code)]
+    false
 }
 
 pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
@@ -71,13 +94,14 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     };
     let verdict = if !allowed {
         Verdict::Denied("El acceso remoto está desactivado en ese equipo.".into())
-    } else if let Some(wait) = state.guard.locked_for(&viewer) {
+    } else if cfg!(target_os = "android") && android_busy() {
+        Verdict::Denied("Este celular ya está compartiendo pantalla con otro equipo.".into())
+    } else if let Err(wait) = state.guard.begin(viewer) {
         Verdict::Denied(format!("Demasiados intentos. Espera {} s.", wait.as_secs() + 1))
     } else if blake3::Hash::from(proto::proof(&key, &nonce, &viewer, &host)) == blake3::Hash::from(answer.proof) {
         state.guard.clear(&viewer);
         Verdict::Ok
     } else {
-        state.guard.fail(viewer);
         tokio::time::sleep(Duration::from_secs(1)).await;
         Verdict::Denied("Contraseña incorrecta.".into())
     };
@@ -89,6 +113,9 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
         return Err(anyhow!("auth refused"));
     }
 
+    // Android: the phone's user must accept "start recording" first.
+    #[cfg(target_os = "android")]
+    let mut rx = crate::android::start_capture(proto::Quality::Auto)?;
     let out = peer::spawn_writer(send);
     let viewer_name = answer.viewer_name.chars().take(64).collect::<String>();
     let id = state.add_session(Session { role: Role::Host, peer_name: viewer_name.clone(), conn: conn.clone(), out: out.clone() });
@@ -120,9 +147,6 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     let enc_controls = controls.clone();
     #[cfg(desktop)]
     std::thread::spawn(move || capture::run(enc_controls, tx));
-    // Android: the phone's user must accept "start recording" first.
-    #[cfg(target_os = "android")]
-    let mut rx = crate::android::start_capture(proto::Quality::Auto)?;
     #[cfg(target_os = "android")]
     let _ = out.send(Msg::Screen { monitors: 1, current: 0, name: "Android".into(), touch: true });
     #[cfg(target_os = "android")]

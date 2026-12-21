@@ -93,6 +93,11 @@ pub fn start_capture(q: Quality) -> Result<mpsc::Receiver<Vec<u8>>> {
     Ok(rx)
 }
 
+/// One viewer at a time: there is only one screen to share.
+pub fn busy() -> bool {
+    FRAMES.lock().unwrap().as_ref().is_some_and(|f| !f.is_closed())
+}
+
 pub fn stop_capture() {
     FRAMES.lock().unwrap().take();
     let _ = call("stopCapture", "()V", &[]);

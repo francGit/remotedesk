@@ -155,6 +155,9 @@ fn unique_path(dir: PathBuf, name: &str) -> PathBuf {
         .and_then(|n| n.to_str())
         .filter(|n| !n.is_empty() && *n != "." && *n != "..")
         .unwrap_or("archivo");
+    // Characters Windows forbids (":" would even write a hidden stream).
+    let name: String = name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).take(200).collect();
+    let name = name.as_str();
     let candidate = dir.join(name);
     if !candidate.exists() {
         return candidate;

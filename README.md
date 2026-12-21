@@ -35,11 +35,14 @@ xattr -dr com.apple.quarantine /Applications/RemoteDesk.app
 2. Si aparece **Windows protegió tu PC** (SmartScreen), pulsa **Más información › Ejecutar de todas formas**.
 3. Abre RemoteDesk desde el menú Inicio. No necesita permisos extra.
 
-### Android 7 o más nuevo (solo para controlar)
+### Android 7 o más nuevo
 
 1. Descarga `RemoteDesk-android-arm64.apk` en el celular.
 2. Ábrelo. Si Android lo pide, permite **Instalar apps desconocidas** para el navegador o el gestor de archivos que uses.
 3. Pulsa **Instalar**. Si Play Protect avisa, elige **Instalar de todas formas**.
+4. Para que te controlen desde un PC: en la app toca **Activar** junto a «Accesibilidad» y enciende **RemoteDesk: control remoto**.
+   En cada conexión Android pregunta si quieres compartir la pantalla: toca **Empezar**. Mientras dure, verás la notificación «Compartiendo pantalla» con el botón **Terminar**.
+   En Xiaomi/MIUI, pon la batería de RemoteDesk en **Sin restricciones** para que no la cierre.
 
 ### Si algo no funciona
 
@@ -71,6 +74,9 @@ dos toques = doble clic, dos toques y arrastrar = arrastrar, tocar con dos dedos
 deslizar dos dedos = scroll, pellizcar = zoom. El modo **Toque directo** hace clic donde tocas.
 «Teclado» abre el teclado y teclas especiales.
 Calidad «Datos» (auto-elegida con datos móviles) usa ~0,2–1,5 Mbit/s y no envía nada si la pantalla no cambia.
+
+Al controlar un celular Android desde el PC: clic = toque, mantener pulsado = pulsación larga,
+arrastrar = deslizar, rueda = scroll, clic derecho = Atrás. La barra añade **Atrás**, **Inicio** y **Recientes**.
 
 ### Permisos en macOS (equipo controlado)
 
@@ -106,6 +112,7 @@ una segunda copia con otra identidad.
 
 - `src-tauri/src/proto.rs` — protocolo (ALPN `remotedesk/1`, prueba de contraseña con BLAKE3 ligada al nonce y a ambos IDs).
 - `host.rs` / `capture.rs` — captura (xcap), H.264 (OpenH264) con bitrate adaptativo, entrada (enigo), freno a fuerza bruta.
+- `android.rs` + `gen/android/.../*.kt` — Android controlado: MediaProjection, H.264 por hardware (MediaCodec) y toques por Accesibilidad.
 - `client.rs` — lado que controla; el video se decodifica en la página con WebCodecs.
 - `peer.rs` — chat, portapapeles, archivos (se guardan en `Descargas/RemoteDesk`).
 - `ui/` — interfaz (HTML/CSS/JS sin framework).
@@ -113,8 +120,20 @@ una segunda copia con otra identidad.
 ## Límites conocidos
 
 - No hay audio ni control de la pantalla de inicio de sesión / UAC de Windows (necesitaría un servicio del sistema).
-- La contraseña de los equipos guardados se guarda en texto plano en la carpeta de datos de la app (permisos 600).
+- La contraseña de los equipos guardados se guarda en texto plano en la carpeta de datos de la app (permisos 600). Ver [PRIVACIDAD.md](PRIVACIDAD.md).
+- En Android no se puede controlar la pantalla de bloqueo ni escribir en campos de contraseña (lo impide Android).
 - Los relays de n0 son gratuitos y públicos pero sin garantía de servicio.
+
+## Seguridad y políticas
+
+- [SECURITY.md](SECURITY.md): cómo reportar una vulnerabilidad en privado.
+- [AVISO-LEGAL.md](AVISO-LEGAL.md): sin garantía y uso aceptable. Úsala solo en tus equipos o con permiso del dueño.
+- [PRIVACIDAD.md](PRIVACIDAD.md): sin cuentas ni telemetría; qué se guarda y dónde.
+- [CONTRIBUTING.md](CONTRIBUTING.md) y [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+**¿Por qué código abierto?** Cualquier programa que se instala se puede analizar (ingeniería inversa); ocultarlo no lo hace más seguro.
+Aquí la seguridad no depende de esconder el código: no hay claves ni secretos dentro de la app, y cualquiera puede comprobar que no tiene puertas traseras.
+Las versiones publicadas se compilan optimizadas y sin símbolos.
 
 ## Licencia
 
