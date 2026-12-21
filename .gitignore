@@ -8,3 +8,12 @@ TeamViewer.dmg
 *.dmg
 .claude/settings.local.json
 src-tauri/gen/schemas/
+
+# IA / herramientas de asistente
+.claude/
+.agents/
+.impeccable/
+CLAUDE.md
+AGENTS.md
+DESIGN.md
+PRODUCT.md
