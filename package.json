@@ -9,5 +9,6 @@
     "@tauri-apps/cli": "^2.13.1"
   },
   "author": "Francisco Muñetón (https://franmudev.netlify.app/)",
-  "homepage": "https://franmudev.netlify.app/"
+  "homepage": "https://franmudev.netlify.app/",
+  "license": "MIT"
 }

@@ -70,6 +70,10 @@ una segunda copia con otra identidad.
 - La contraseña de los equipos guardados se guarda en texto plano en la carpeta de datos de la app (permisos 600).
 - Los relays de n0 son gratuitos y públicos pero sin garantía de servicio.
 
+## Licencia
+
+Código abierto bajo licencia [MIT](LICENSE). Puedes usarlo, modificarlo y redistribuirlo manteniendo el aviso de copyright.
+
 ---
 
 Desarrollado por **[Francisco Muñetón](https://franmudev.netlify.app/)** · https://franmudev.netlify.app/

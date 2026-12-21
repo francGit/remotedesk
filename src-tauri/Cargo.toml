@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Francisco Muñetón <https://franmudev.netlify.app/>"]
 homepage = "https://franmudev.netlify.app/"
+license = "MIT"
+repository = "https://github.com/francGit/remotedesk"
 description = "Escritorio remoto P2P sin servidores"
 
 [lib]
