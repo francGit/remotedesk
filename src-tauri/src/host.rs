@@ -193,7 +193,7 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     #[cfg(desktop)]
     spawn_cursor_reporter(app.clone(), conn.clone(), out.clone(), rect.clone());
     #[cfg(desktop)]
-    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: 0, name: names.first().cloned().unwrap_or_default(), touch: false });
+    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: 0, name: names.first().cloned().unwrap_or_default(), touch: false, region: true });
 
     // Video: encoder thread → channel → one unidirectional stream.
     #[cfg(desktop)]
@@ -203,7 +203,7 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     #[cfg(desktop)]
     std::thread::spawn(move || capture::run(enc_controls, tx));
     #[cfg(target_os = "android")]
-    let _ = out.send(Msg::Screen { monitors: 1, current: 0, name: "Android".into(), touch: true });
+    let _ = out.send(Msg::Screen { monitors: 1, current: 0, name: "Android".into(), touch: true, region: false });
     #[cfg(target_os = "android")]
     let mut touch = crate::android::Touch::default();
     let video_conn = conn.clone();
@@ -258,13 +258,16 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
                 #[cfg(desktop)]
                 Msg::Input(Input::Keyframe) => controls.keyframe.store(true, Ordering::Relaxed),
                 #[cfg(desktop)]
+                Msg::Input(Input::View { x, y, w, h }) => controls.set_view(x, y, w, h),
+                #[cfg(desktop)]
                 Msg::Input(Input::Monitor { index }) => {
                     let names = capture::monitor_names();
                     let index = index.min(names.len().saturating_sub(1) as u32);
                     controls.monitor.store(index, Ordering::Relaxed);
+                    controls.set_view(0.0, 0.0, 1.0, 1.0);
                     *rect.lock().unwrap() = capture::monitor_rect(index).map(|r| (r.x, r.y, r.width, r.height));
                     controls.keyframe.store(true, Ordering::Relaxed);
-                    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: index, name: names.get(index as usize).cloned().unwrap_or_default(), touch: false });
+                    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: index, name: names.get(index as usize).cloned().unwrap_or_default(), touch: false, region: true });
                 }
                 #[cfg(desktop)]
                 Msg::Input(input) => inject(&app, input, *rect.lock().unwrap()),

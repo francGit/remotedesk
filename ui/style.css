@@ -265,6 +265,7 @@ select { width: auto; padding-right: 8px; }
 /* ---------- session ---------- */
 .session { position: fixed; inset: 0; background: #151412; color: #eef1f5; overflow: hidden; }
 .stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; outline: none; }
+#detail { pointer-events: none; }
 .stage canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: auto; cursor: default; }
 .stage-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa398; font-size: 15px; pointer-events: none; }
 .cursor-dot { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; background: rgba(226,96,63,.75); pointer-events: none; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
@@ -275,6 +276,8 @@ select { width: auto; padding-right: 8px; }
   background: rgba(31,29,26,.9); border-radius: 999px; backdrop-filter: blur(8px);
   padding: 7px 14px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.3);
 }
+.s-status { transition: opacity .4s var(--ease); }
+.s-status.faded { opacity: 0 !important; }
 .s-peer { font-weight: 600; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-link { font-family: var(--mono); color: #9fd8b3; font-variant-numeric: tabular-nums; }
 .s-link.relay { color: #f2c46b; }

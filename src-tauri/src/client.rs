@@ -108,7 +108,7 @@ pub async fn connect(app: AppHandle, id: String, password: String, quality: Qual
                     peer::set_clipboard(&text, &clip);
                     peer::emit(&ctl_app, session, Event::Clipboard { text });
                 }
-                Msg::Screen { monitors, current, name, touch } => peer::emit(&ctl_app, session, Event::Screen { monitors, current, name, touch }),
+                Msg::Screen { monitors, current, name, touch, region } => peer::emit(&ctl_app, session, Event::Screen { monitors, current, name, touch, region }),
                 Msg::Cursor { x, y } => peer::emit(&ctl_app, session, Event::Cursor { x, y }),
                 Msg::Input(_) => {}
             }

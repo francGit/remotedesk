@@ -31,7 +31,14 @@ fn main() {
         frames += 1;
         bytes += f.len();
         keys += (f[0] & 1) as u32;
-        if let Some(d) = dump.as_mut() { std::io::Write::write_all(d, &f[9..]).unwrap(); }
+        if let Some(d) = dump.as_mut() { std::io::Write::write_all(d, &f[if f[0] & 2 != 0 { 17 } else { 9 }..]).unwrap(); }
+        // BENCH_VIEW=x,y,w,h simula zoom del visor a los 2 s.
+        if start.elapsed() > Duration::from_secs(2) {
+            if let Some(v) = std::env::var("BENCH_VIEW").ok().filter(|_| controls.view().is_none()) {
+                let n: Vec<f32> = v.split(',').filter_map(|p| p.parse().ok()).collect();
+                controls.set_view(n[0], n[1], n[2], n[3]);
+            }
+        }
         gaps.push(last.elapsed().as_secs_f64() * 1000.0);
         last = Instant::now();
         if frames == 1 { println!("tamaño {}x{}", u16::from_le_bytes([f[1], f[2]]), u16::from_le_bytes([f[3], f[4]])); }

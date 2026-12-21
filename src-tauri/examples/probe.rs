@@ -36,18 +36,21 @@ async fn main() -> anyhow::Result<()> {
     proto::write_msg(&mut send, &Msg::Chat("hola desde probe".into())).await?;
     let mut vs = conn.accept_uni().await?;
     let mut tag = [0u8;1]; vs.read_exact(&mut tag).await?;
-    let mut frames = 0; let mut bytes = 0usize; let start = std::time::Instant::now();
+    let mut frames = 0; let mut regions = 0; let mut bytes = 0usize; let start = std::time::Instant::now();
     while start.elapsed().as_secs() < 6 {
         let mut h = [0u8; 9];
         match tokio::time::timeout(std::time::Duration::from_secs(3), vs.read_exact(&mut h)).await { Ok(Ok(())) => {}, _ => break }
         let len = u32::from_le_bytes(h[5..9].try_into()?) as usize;
         let mut d = vec![0u8; len]; vs.read_exact(&mut d).await?;
+        if frames == 5 { if std::env::var("PROBE_VIEW").is_ok() { proto::write_msg(&mut send, &Msg::Input(Input::View { x: 0.1, y: 0.1, w: 0.33, h: 0.33 })).await?; } }
+        if h[0] & 2 != 0 && regions == 0 { println!("first region frame at #{frames}"); }
+        if h[0] & 2 != 0 { regions += 1; }
         if frames == 0 { println!("first frame key={} {}x{} {} bytes", h[0]&1, u16::from_le_bytes([h[1],h[2]]), u16::from_le_bytes([h[3],h[4]]), len); }
         if let Ok(out) = std::env::var("PROBE_DUMP") { use std::io::Write; std::fs::OpenOptions::new().create(true).append(true).open(out)?.write_all(&d)?; }
         frames += 1; bytes += len;
     }
     let path = conn.paths().into_iter().find(|p| p.is_selected()).map(|p| if p.is_relay() {"relay"} else {"direct"});
-    println!("frames={frames} bytes={bytes} path={path:?}");
+    println!("frames={frames} regions={regions} bytes={bytes} path={path:?}");
     conn.close(0u32.into(), b"bye");
     ep.close().await;
     Ok(())

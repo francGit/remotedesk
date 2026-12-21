@@ -286,13 +286,26 @@ class VideoSink {
     this.waitKey = true;
     this.width = 0;
     this.height = 0;
+    // Zoomed detail: frames that show only part of the screen go to #detail,
+    // drawn over the last full picture. Keyed by chunk timestamp.
+    this.detail = $('detail');
+    this.dctx = this.detail.getContext('2d', { alpha: false });
+    this.regions = new Map();
+    this.region = null;
+    this.ts = 0;
   }
   push(buf) {
     const bytes = new Uint8Array(buf);
     const key = (bytes[0] & 1) === 1;
     const w = bytes[1] | (bytes[2] << 8);
     const h = bytes[3] | (bytes[4] << 8);
-    const data = bytes.subarray(9);
+    let data = bytes.subarray(9);
+    let region = null;
+    if (bytes[0] & 2) {
+      const u = (i) => (bytes[9 + i] | (bytes[10 + i] << 8)) / 65535;
+      region = { x: u(0), y: u(2), w: u(4), h: u(6) };
+      data = bytes.subarray(17);
+    }
     if (key) {
       const size = `${w}x${h}`;
       if (!this.decoder || this.decoder.state !== 'configured' || size !== this.size) this.configure(data, w, h);
@@ -307,7 +320,9 @@ class VideoSink {
       return;
     }
     try {
-      this.decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: performance.now() * 1000, data }));
+      const timestamp = ++this.ts;
+      if (region) this.regions.set(timestamp, region);
+      this.decoder.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp, data }));
     } catch (e) {
       this.fail(e);
     }
@@ -327,8 +342,19 @@ class VideoSink {
     layoutStage();
   }
   draw(frame) {
-    this.ctx.drawImage(frame, 0, 0, this.canvas.width, this.canvas.height);
+    const region = this.regions.get(frame.timestamp) || null;
+    this.regions.delete(frame.timestamp);
+    if (region) {
+      if (this.detail.width !== frame.displayWidth) this.detail.width = frame.displayWidth;
+      if (this.detail.height !== frame.displayHeight) this.detail.height = frame.displayHeight;
+      this.dctx.drawImage(frame, 0, 0, this.detail.width, this.detail.height);
+    } else {
+      this.ctx.drawImage(frame, 0, 0, this.canvas.width, this.canvas.height);
+    }
     frame.close();
+    this.region = region;
+    this.detail.hidden = !region;
+    placeDetail();
     $('stageMsg').hidden = true;
   }
   fail(e) {
@@ -340,7 +366,43 @@ class VideoSink {
   close() {
     if (this.decoder && this.decoder.state !== 'closed') this.decoder.close();
     this.decoder = null;
+    this.detail.hidden = true;
   }
+}
+
+/* Puts the detail picture exactly over the part of the screen it shows. */
+function placeDetail() {
+  const v = state.viewer?.video;
+  if (!v || !v.region || !v.width) return;
+  const s = view.fit * view.scale;
+  const r = v.region;
+  const el = v.detail;
+  el.style.transform = `translate(${view.x + r.x * v.width * s}px, ${view.y + r.y * v.height * s}px) scale(${(r.w * v.width * s) / el.width}, ${(r.h * v.height * s) / el.height})`;
+}
+
+/* Zoomed in: tell the host which part we look at, so it sends that part at
+   full detail. Debounced: each change costs the host a fresh keyframe. */
+let viewTimer = 0;
+let sentView = '';
+function scheduleView() {
+  if (!state.viewer?.region) return;
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => {
+    const v = state.viewer?.video;
+    if (!v || !v.width) return;
+    const stage = $('stage');
+    const s = view.fit * view.scale;
+    let rect = { x: 0, y: 0, w: 1, h: 1 };
+    if (view.scale > 1.05) {
+      const w = Math.min(1, stage.clientWidth / (v.width * s));
+      const h = Math.min(1, stage.clientHeight / (v.height * s));
+      rect = { x: Math.max(0, -view.x / (v.width * s)), y: Math.max(0, -view.y / (v.height * s)), w, h };
+    }
+    const key = [rect.x, rect.y, rect.w, rect.h].map((n) => n.toFixed(2)).join();
+    if (key === sentView) return;
+    sentView = key;
+    sendInput({ t: 'View', ...rect });
+  }, 250);
 }
 
 /* "avc1.PPCCLL" from the first SPS NAL unit of an Annex B buffer. */
@@ -379,6 +441,8 @@ function layoutStage() {
   view.x = cw <= sw ? (sw - cw) / 2 : Math.min(0, Math.max(sw - cw, view.x));
   view.y = ch <= sh ? (sh - ch) / 2 : Math.min(0, Math.max(sh - ch, view.y));
   $('screen').style.transform = `translate(${view.x}px, ${view.y}px) scale(${s})`;
+  placeDetail();
+  scheduleView();
   drawPointer();
 }
 window.addEventListener('resize', layoutStage);
@@ -400,7 +464,16 @@ function sendInput(input) {
   invoke('send_input', { session: state.viewer.id, input }).catch(() => {});
 }
 
+/* The status pill covers the screen: show it briefly, then fade it out. */
+let statusTimer = 0;
+function flashStatus() {
+  $('sStatus').classList.remove('faded');
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => $('sStatus').classList.add('faded'), 4000);
+}
+
 function openSession() {
+  flashStatus();
   $('home').hidden = true;
   $('session').hidden = false;
   $('stageMsg').hidden = false;
@@ -1052,6 +1125,9 @@ T.event.listen('session', ({ payload: ev }) => {
     case 'path':
       if (isViewer) {
         const l = $('sLink');
+        // Only reappear when something worth knowing changes: relay or a slow link.
+        if (ev.relay !== state.viewer.relay || ev.rttMs > 200) flashStatus();
+        state.viewer.relay = ev.relay;
         l.textContent = `${ev.relay ? 'Relay' : 'Directo'} · ${ev.rttMs} ms`;
         l.classList.toggle('relay', ev.relay);
         l.title = ev.relay ? 'Pasando por un servidor de apoyo; puede ir más lento.' : 'Conexión directa entre equipos.';
@@ -1067,7 +1143,8 @@ T.event.listen('session', ({ payload: ev }) => {
       break;
     case 'screen':
       if (isViewer) {
-        Object.assign(state.viewer, { monitors: ev.monitors, current: ev.current });
+        Object.assign(state.viewer, { monitors: ev.monitors, current: ev.current, region: ev.region });
+        sentView = '0.00,0.00,1.00,1.00';
         $('tMonitor').hidden = ev.monitors < 2;
         $('tMonitorText').textContent = `Pantalla ${ev.current + 1}`;
         // Controlling a phone: Android's own buttons instead of clipboard and files.

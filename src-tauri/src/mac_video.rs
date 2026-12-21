@@ -14,7 +14,7 @@ use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{define_class, msg_send, AllocAnyThread, DefinedClass};
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
 use objc2_core_media::{kCMSampleAttachmentKey_NotSync, kCMTimeInvalid, CMSampleBuffer, CMTime, CMVideoFormatDescriptionGetH264ParameterSetAtIndex};
 use objc2_core_video::CVImageBuffer;
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSString};
@@ -25,6 +25,11 @@ use objc2_video_toolbox::*;
 use tokio::sync::mpsc;
 
 use crate::capture::{self, frame, profile, Controls, Pacer};
+
+/// How long the screen must stay still before the sharp refresh, and how many
+/// times the normal bitrate that one frame may use.
+const SHARPEN_AFTER: Duration = Duration::from_millis(600);
+const SHARPEN_BOOST: u32 = 6;
 
 /// kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: what the encoder eats natively.
 const PIXEL_420V: u32 = u32::from_be_bytes(*b"420v");
@@ -166,9 +171,11 @@ struct Encoder {
 impl Encoder {
     fn new(w: u32, h: u32, fps: u32, bps: u32) -> Result<Self> {
         let out: Box<Mutex<Output>> = Box::default();
+        // Not the "low latency" rate control: it starves every keyframe after the
+        // first, which leaves text blurry. Without B-frames latency stays low anyway.
         let spec = CFDictionary::<CFString, CFBoolean>::from_slices(
-            unsafe { &[kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder, kVTVideoEncoderSpecification_EnableLowLatencyRateControl] },
-            &[CFBoolean::new(true), CFBoolean::new(true)],
+            unsafe { &[kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder] },
+            &[CFBoolean::new(true)],
         );
         let mut raw: *mut VTCompressionSession = std::ptr::null_mut();
         let st = unsafe {
@@ -290,9 +297,12 @@ fn pixel_size(id: u32) -> Option<(u32, u32)> {
 
 struct Capture {
     stream: Retained<SCStream>,
+    config: Retained<SCStreamConfiguration>,
     _sink: Retained<FrameSink>,
     width: u32,
     height: u32,
+    /// Display size in points (what sourceRect is measured in).
+    points: (f64, f64),
 }
 
 impl Capture {
@@ -317,7 +327,18 @@ impl Capture {
         unsafe { stream.addStreamOutput_type_sampleHandlerQueue_error(ProtocolObject::from_ref(&*sink), SCStreamOutputType::Screen, Some(&queue)) }
             .map_err(|e| anyhow!("{}", e.localizedDescription()))?;
         wait_error(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) })?;
-        Ok(Capture { stream, _sink: sink, width, height })
+        let points = unsafe { (display.width() as f64, display.height() as f64) };
+        Ok(Capture { stream, config, _sink: sink, width, height, points })
+    }
+
+    /// Captures only part of the display (normalised), scaled by the GPU to the
+    /// same output size: zooming in gives real detail, not bigger pixels.
+    fn set_region(&self, region: Option<[f32; 4]>) -> Result<()> {
+        let [x, y, w, h] = region.unwrap_or([0.0, 0.0, 1.0, 1.0]).map(|v| v as f64);
+        let (pw, ph) = self.points;
+        let rect = CGRect { origin: CGPoint { x: x * pw, y: y * ph }, size: CGSize { width: w * pw, height: h * ph } };
+        unsafe { self.config.setSourceRect(rect) };
+        wait_error(|done| unsafe { self.stream.updateConfiguration_completionHandler(&self.config, Some(done)) })
     }
 }
 
@@ -342,9 +363,10 @@ pub fn run(controls: &Controls, tx: &mpsc::Sender<Vec<u8>>) -> Result<()> {
     let mut enc = Encoder::new(cap.width, cap.height, prof.fps, pacer.bps)?;
     let mut last: Option<Buf> = None;
     let mut last_sent = Instant::now();
-    let mut last_change = Instant::now();
-    let mut refreshed = false;
+    let mut last_motion = Instant::now();
+    let mut sharpened = false;
     let mut sent_bps = pacer.bps;
+    let mut region: Option<[f32; 4]> = None;
 
     while !controls.stop.load(Ordering::Relaxed) {
         let q = controls.quality();
@@ -359,6 +381,17 @@ pub fn run(controls: &Controls, tx: &mpsc::Sender<Vec<u8>>) -> Result<()> {
             enc = Encoder::new(cap.width, cap.height, prof.fps, pacer.bps)?;
             sent_bps = pacer.bps;
             last = None;
+            region = None;
+            controls.view_changed.store(controls.view().is_some(), Ordering::Relaxed);
+        }
+        if controls.view_changed.swap(false, Ordering::Relaxed) {
+            region = controls.view();
+            cap.set_region(region)?;
+            // Frames still in flight show the old area: wait for the new one.
+            slot.frame.lock().unwrap().take();
+            last = None;
+            last_motion = Instant::now();
+            sharpened = false;
         }
         let frame_time = Duration::from_millis(1000 / prof.fps as u64);
 
@@ -369,41 +402,49 @@ pub fn run(controls: &Controls, tx: &mpsc::Sender<Vec<u8>>) -> Result<()> {
             guard.take()
         };
         let mut force_key = controls.keyframe.swap(false, Ordering::Relaxed);
+        // Once real motion stops (a blinking caret does not count), one sharp
+        // keyframe with extra bits: text becomes readable and smudges heal.
+        let sharpen = !sharpened && last_motion.elapsed() > SHARPEN_AFTER;
+        force_key |= sharpen;
         let buf = match fresh {
             Some(b) => {
-                last_change = Instant::now();
-                refreshed = false;
                 last = Some(Buf(b.0.clone()));
                 b
             }
             None => {
-                // Still screen: after 2 s send one clean keyframe (heals any smudges),
-                // otherwise a tiny repeat each second so the viewer knows we are alive.
+                // Nothing new: only the sharp refresh, a keyframe request, or a
+                // tiny repeat each second so the viewer knows we are alive.
                 let Some(prev) = last.as_ref() else { continue };
-                let refresh = !refreshed && last_change.elapsed() > Duration::from_secs(2);
-                if !refresh && !force_key && last_sent.elapsed() < Duration::from_secs(1) {
+                if !force_key && last_sent.elapsed() < Duration::from_secs(1) {
                     continue;
                 }
-                force_key |= refresh;
-                refreshed |= refresh;
                 Buf(prev.0.clone())
             }
         };
 
-        if pacer.bps != sent_bps {
-            enc.set_bitrate(pacer.bps);
-            sent_bps = pacer.bps;
+        let want_bps = if sharpen { pacer.bps.saturating_mul(SHARPEN_BOOST) } else { pacer.bps };
+        if want_bps != sent_bps {
+            enc.set_bitrate(want_bps);
+            sent_bps = want_bps;
         }
         let (data, key) = enc.encode(&buf.0, force_key)?;
+        sharpened |= sharpen;
+        if !key && data.len() as u32 > pacer.bps / 8 / prof.fps / 8 {
+            last_motion = Instant::now();
+            sharpened = false;
+        }
         if data.is_empty() {
             continue;
         }
         let send_start = Instant::now();
-        if tx.blocking_send(frame(key, cap.width, cap.height, &data)).is_err() {
+        if tx.blocking_send(frame(key, cap.width, cap.height, region, &data)).is_err() {
             return Ok(());
         }
         last_sent = Instant::now();
-        pacer.sent(send_start.elapsed(), frame_time, &prof);
+        // A sharpening frame is big on purpose: it must not make the link look slow.
+        if !sharpen {
+            pacer.sent(send_start.elapsed(), frame_time, &prof);
+        }
     }
     Ok(())
 }

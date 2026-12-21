@@ -44,6 +44,10 @@ pub enum Input {
     Quality { quality: Quality },
     Monitor { index: u32 },
     Keyframe,
+    /// The part of the screen the viewer is looking at (normalised). The host
+    /// sends only that part, at full detail; 0,0,1,1 is the whole screen.
+    /// Only sent to hosts that announce `region` in `Screen`.
+    View { x: f32, y: f32, w: f32, h: f32 },
 }
 
 /// Either direction, after authentication.
@@ -60,6 +64,9 @@ pub enum Msg {
         /// The host is a touch screen (Android): the viewer shows back/home/recents.
         #[serde(default)]
         touch: bool,
+        /// The host understands `Input::View` (zoomed detail).
+        #[serde(default)]
+        region: bool,
     },
     /// Host → viewer: pointer position, normalised on the shown monitor.
     Cursor { x: f32, y: f32 },
@@ -131,3 +138,6 @@ pub async fn read_msg<T: DeserializeOwned>(recv: &mut RecvStream) -> Result<T> {
 /// Video frame header: flags(1) width(2) height(2) len(4), then Annex B bytes.
 pub const FRAME_HEADER: usize = 9;
 pub const FLAG_KEY: u8 = 1;
+/// The frame shows only part of the screen: 8 more header bytes follow with
+/// x, y, w, h as u16 fractions of 65535.
+pub const FLAG_REGION: u8 = 2;

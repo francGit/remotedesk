@@ -7,7 +7,7 @@
 
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
-    Arc,
+    Arc, Mutex,
 };
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,7 @@ use openh264::{
 };
 use tokio::sync::mpsc;
 
-use crate::proto::{Quality, FLAG_KEY, FRAME_HEADER};
+use crate::proto::{Quality, FLAG_KEY, FLAG_REGION, FRAME_HEADER};
 
 /// Settings the session changes while the encoder runs.
 #[derive(Default)]
@@ -27,6 +27,9 @@ pub struct Controls {
     pub monitor: AtomicU32,
     pub keyframe: AtomicBool,
     pub stop: AtomicBool,
+    /// Zoomed part of the screen [x, y, side, side], or None for all of it.
+    view: Mutex<Option<[f32; 4]>>,
+    pub view_changed: AtomicBool,
 }
 
 impl Controls {
@@ -34,6 +37,29 @@ impl Controls {
         self.quality.store(q as u8, Ordering::Relaxed);
         self.keyframe.store(true, Ordering::Relaxed);
     }
+    /// What the viewer looks at. Squared in normalised units so the frame keeps
+    /// the screen's shape (and the encoder its size); near-full means full.
+    pub fn set_view(&self, x: f32, y: f32, w: f32, h: f32) {
+        let side = w.max(h).clamp(0.15, 1.0);
+        let view = if !(x.is_finite() && y.is_finite() && side.is_finite()) || side > 0.92 {
+            None
+        } else {
+            let cx = (x + w / 2.0).clamp(0.0, 1.0);
+            let cy = (y + h / 2.0).clamp(0.0, 1.0);
+            Some([(cx - side / 2.0).clamp(0.0, 1.0 - side), (cy - side / 2.0).clamp(0.0, 1.0 - side), side, side])
+        };
+        let mut cur = self.view.lock().unwrap();
+        if *cur != view {
+            *cur = view;
+            self.view_changed.store(true, Ordering::Relaxed);
+            self.keyframe.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn view(&self) -> Option<[f32; 4]> {
+        *self.view.lock().unwrap()
+    }
+
     pub(crate) fn quality(&self) -> Quality {
         match self.quality.load(Ordering::Relaxed) {
             0 => Quality::Low,
@@ -53,8 +79,9 @@ pub(crate) struct Profile {
 
 pub(crate) fn profile(q: Quality) -> Profile {
     match q {
-        Quality::Low => Profile { max_width: 1280, fps: 12, min_bps: 150_000, start_bps: 700_000, max_bps: 1_500_000 },
-        Quality::Auto => Profile { max_width: 1600, fps: 24, min_bps: 250_000, start_bps: 2_000_000, max_bps: 6_000_000 },
+        // Mobile data: sharp text first (resolution), fewer frames per second.
+        Quality::Low => Profile { max_width: 1920, fps: 15, min_bps: 300_000, start_bps: 1_200_000, max_bps: 3_000_000 },
+        Quality::Auto => Profile { max_width: 1920, fps: 30, min_bps: 300_000, start_bps: 2_500_000, max_bps: 8_000_000 },
         Quality::High => Profile { max_width: 2560, fps: 30, min_bps: 1_000_000, start_bps: 6_000_000, max_bps: 16_000_000 },
     }
 }
@@ -108,13 +135,20 @@ impl Pacer {
     }
 }
 
-/// Builds the 9-byte header plus Annex B payload.
-pub(crate) fn frame(key: bool, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
-    let mut frame = Vec::with_capacity(FRAME_HEADER + data.len());
-    frame.push(if key { FLAG_KEY } else { 0 });
+/// Builds the 9-byte header (+8 for a region) plus Annex B payload.
+pub(crate) fn frame(key: bool, w: u32, h: u32, region: Option<[f32; 4]>, data: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(FRAME_HEADER + 8 + data.len());
+    frame.push(if key { FLAG_KEY } else { 0 } | if region.is_some() { FLAG_REGION } else { 0 });
     frame.extend_from_slice(&(w as u16).to_le_bytes());
     frame.extend_from_slice(&(h as u16).to_le_bytes());
-    frame.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    // The length covers everything after the header, region bytes included.
+    let extra = if region.is_some() { 8 } else { 0 };
+    frame.extend_from_slice(&((data.len() + extra) as u32).to_le_bytes());
+    if let Some(r) = region {
+        for v in r {
+            frame.extend_from_slice(&((v.clamp(0.0, 1.0) * 65535.0).round() as u16).to_le_bytes());
+        }
+    }
     frame.extend_from_slice(data);
     frame
 }
@@ -216,7 +250,19 @@ fn run_software(controls: Arc<Controls>, tx: mpsc::Sender<Vec<u8>>) {
             }
         };
         let (tw, th) = target_size(sw, sh, prof.max_width);
-        let rgba = downscale(raw, sw, sh, tw, th);
+        // Zoomed in: cut out the part the viewer looks at, then scale that.
+        let region = controls.view();
+        let cropped;
+        let rgba = match region {
+            Some([x, y, w, h]) => {
+                let (cx, cy) = ((x * sw as f32) as u32, (y * sh as f32) as u32);
+                let cw = ((w * sw as f32) as u32).clamp(2, sw - cx);
+                let ch = ((h * sh as f32) as u32).clamp(2, sh - cy);
+                cropped = crop(raw, sw, cx, cy, cw, ch);
+                downscale(&cropped, cw, ch, tw, th)
+            }
+            None => downscale(raw, sw, sh, tw, th),
+        };
 
         let force_key = controls.keyframe.swap(false, Ordering::Relaxed);
         let hash = *blake3::hash(&rgba).as_bytes();
@@ -265,7 +311,7 @@ fn run_software(controls: Arc<Controls>, tx: mpsc::Sender<Vec<u8>>) {
         }
         let key = is_keyframe(&data);
         let send_start = Instant::now();
-        if tx.blocking_send(frame(key, tw, th, &data)).is_err() {
+        if tx.blocking_send(frame(key, tw, th, region, &data)).is_err() {
             return;
         }
         last_sent = Instant::now();
@@ -299,6 +345,15 @@ pub(crate) fn target_size(w: u32, h: u32, max_w: u32) -> (u32, u32) {
 }
 
 /// Box-averages by the largest whole factor, then samples to the exact size.
+fn crop(src: &[u8], sw: u32, x: u32, y: u32, w: u32, h: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for row in y..y + h {
+        let start = ((row * sw + x) * 4) as usize;
+        out.extend_from_slice(&src[start..start + (w * 4) as usize]);
+    }
+    out
+}
+
 fn downscale(src: &[u8], sw: u32, sh: u32, tw: u32, th: u32) -> Vec<u8> {
     let k = (sw / tw).max(1);
     let (bw, bh, boxed);

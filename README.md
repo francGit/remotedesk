@@ -74,6 +74,7 @@ Celular, modo **Trackpad** (por defecto): deslizar un dedo mueve el puntero, toc
 dos toques = doble clic, dos toques y arrastrar = arrastrar, tocar con dos dedos = clic derecho,
 deslizar dos dedos = scroll, pellizcar = zoom. El modo **Toque directo** hace clic donde tocas.
 «Teclado» abre el teclado y teclas especiales.
+Al hacer zoom, el equipo controlado envía solo la zona que miras a resolución completa: el texto se lee nítido sin gastar más datos. Cuando la pantalla se queda quieta, llega una imagen extra nítida.
 Calidad «Datos» (auto-elegida con datos móviles) usa ~0,2–1,5 Mbit/s y no envía nada si la pantalla no cambia.
 
 Al controlar un celular Android desde el PC: clic = toque, mantener pulsado = pulsación larga,

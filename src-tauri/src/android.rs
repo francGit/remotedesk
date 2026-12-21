@@ -167,7 +167,7 @@ impl Touch {
             Input::Key { key: k, down: true } => key(&k),
             Input::Key { .. } => {}
             Input::Text { text } => call_str("typeText", &text),
-            Input::Quality { .. } | Input::Monitor { .. } | Input::Keyframe => {}
+            Input::Quality { .. } | Input::Monitor { .. } | Input::Keyframe | Input::View { .. } => {}
         }
     }
 }
