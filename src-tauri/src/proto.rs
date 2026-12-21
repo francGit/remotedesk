@@ -53,7 +53,14 @@ pub enum Msg {
     Chat(String),
     Clipboard(String),
     /// Host → viewer: monitors available and the one being shown.
-    Screen { monitors: u32, current: u32, name: String },
+    Screen {
+        monitors: u32,
+        current: u32,
+        name: String,
+        /// The host is a touch screen (Android): the viewer shows back/home/recents.
+        #[serde(default)]
+        touch: bool,
+    },
     /// Host → viewer: pointer position, normalised on the shown monitor.
     Cursor { x: f32, y: f32 },
 }

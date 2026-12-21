@@ -6,8 +6,10 @@ mod store;
 
 #[cfg(desktop)]
 mod capture;
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 mod host;
+#[cfg(target_os = "android")]
+mod android;
 
 use std::collections::HashMap;
 use std::sync::{
@@ -32,7 +34,7 @@ pub struct AppState {
     dht: tokio::sync::OnceCell<mainline::async_dht::AsyncDht>,
     sessions: Mutex<HashMap<u64, Session>>,
     next_session: AtomicU64,
-    #[cfg(desktop)]
+    #[cfg(any(desktop, target_os = "android"))]
     guard: host::Guard,
 }
 
@@ -84,7 +86,14 @@ pub fn device_name() -> String {
         }
     }
     #[cfg(target_os = "android")]
-    return "Android".into();
+    for prop in ["ro.product.marketname", "ro.product.model"] {
+        if let Ok(out) = std::process::Command::new("getprop").arg(prop).output() {
+            let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
     #[allow(unreachable_code)]
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "Equipo".into())
 }
@@ -102,6 +111,7 @@ struct Info {
     password: String,
     allow_access: bool,
     can_host: bool,
+    platform: &'static str,
     devices: Vec<Device>,
     qr: String,
 }
@@ -121,7 +131,8 @@ async fn info(state: State<'_, AppState>) -> Result<Info, String> {
         name: device_name(),
         password: store.config.password.clone(),
         allow_access: store.config.allow_access,
-        can_host: cfg!(desktop),
+        can_host: cfg!(any(desktop, target_os = "android")),
+        platform: std::env::consts::OS,
         devices: with_codes(store.config.devices.clone()),
         qr,
     })
@@ -284,6 +295,9 @@ fn permissions() -> Permissions {
     unsafe {
         return Permissions { screen: CGPreflightScreenCaptureAccess(), input: AXIsProcessTrusted() };
     }
+    // Android asks for the screen on every session; touch needs Accessibility.
+    #[cfg(target_os = "android")]
+    return Permissions { screen: true, input: android::accessibility_enabled() };
     #[allow(unreachable_code)]
     Permissions { screen: true, input: true }
 }
@@ -291,6 +305,8 @@ fn permissions() -> Permissions {
 /// Opens the system prompt or settings pane for a missing permission.
 #[tauri::command]
 fn request_permission(kind: String) {
+    #[cfg(target_os = "android")]
+    android::open_accessibility_settings();
     #[cfg(target_os = "macos")]
     {
         let pane = if kind == "screen" {
@@ -308,8 +324,7 @@ fn start_accepting(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
         let ep = state.endpoint().await;
-        // Desktop hosts publish their nine-digit ID on the DHT.
-        #[cfg(desktop)]
+        // Hosts publish their nine-digit ID on the DHT.
         match state.dht().await {
             Ok(dht) => {
                 tauri::async_runtime::spawn(shortid::publish_forever(dht, ep.id()));
@@ -320,11 +335,11 @@ fn start_accepting(app: AppHandle) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
                 let Ok(conn) = incoming.await else { return };
-                #[cfg(desktop)]
+                #[cfg(any(desktop, target_os = "android"))]
                 if let Err(e) = host::handle(app, conn).await {
                     tracing::info!("host session: {e}");
                 }
-                #[cfg(not(desktop))]
+                #[cfg(not(any(desktop, target_os = "android")))]
                 {
                     let _ = app;
                     conn.close(1u32.into(), b"viewer only");
@@ -377,7 +392,7 @@ pub fn run() {
                 dht: tokio::sync::OnceCell::new(),
                 sessions: Mutex::new(HashMap::new()),
                 next_session: AtomicU64::new(0),
-                #[cfg(desktop)]
+                #[cfg(any(desktop, target_os = "android"))]
                 guard: host::Guard::default(),
             });
             #[cfg(desktop)]

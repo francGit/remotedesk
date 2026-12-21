@@ -4554,6 +4554,7 @@ dependencies = [
  "enigo",
  "futures-lite",
  "iroh",
+ "jni 0.21.1",
  "mainline",
  "openh264",
  "qrcode",

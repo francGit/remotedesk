@@ -31,6 +31,7 @@
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/></symbol>
       <symbol id="i-pad" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 15h18M12 15v4"/></symbol>
       <symbol id="i-dots" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
       <symbol id="i-logo" viewBox="0 0 24 24"><path d="M6 6.5a8 8 0 0 0 0 11M9.5 9a4 4 0 0 0 0 6"/><circle cx="15" cy="12" r="3"/></symbol>
     </defs>
   </svg>
@@ -121,9 +122,9 @@
         </article>
         <article class="stat warn" id="perm" hidden>
           <span class="stat-ico"><svg class="ico"><use href="#i-alert"/></svg></span>
-          <p class="stat-label">Permisos de macOS</p>
+          <p class="stat-label" id="permTitle">Permisos de macOS</p>
           <div class="perm-row" id="permScreen"><span>Grabación de pantalla</span><button class="btn small" data-perm="screen">Activar</button></div>
-          <div class="perm-row" id="permInput"><span>Accesibilidad</span><button class="btn small" data-perm="input">Activar</button></div>
+          <div class="perm-row" id="permInput"><span id="permInputText">Accesibilidad</span><button class="btn small" data-perm="input">Activar</button></div>
         </article>
         <article class="stat">
           <span class="stat-ico"><svg class="ico"><use href="#i-screen"/></svg></span>
@@ -181,6 +182,9 @@
       <button class="rail-btn" id="tClip" aria-label="Enviar mi portapapeles al otro equipo" title="Enviar mi portapapeles al otro equipo"><svg class="ico"><use href="#i-clip"/></svg><span>Pegar</span></button>
       <button class="rail-btn" id="tQuality" aria-label="Calidad"><svg class="ico"><use href="#i-gauge"/></svg><span id="tQualityText">Auto</span></button>
       <button class="rail-btn" id="tMonitor" aria-label="Cambiar pantalla" hidden><svg class="ico"><use href="#i-screen"/></svg><span id="tMonitorText">Pantalla 1</span></button>
+      <button class="rail-btn" id="tBack" aria-label="Atrás" hidden><svg class="ico"><use href="#i-left"/></svg><span>Atrás</span></button>
+      <button class="rail-btn" id="tHome" aria-label="Inicio" hidden><svg class="ico"><use href="#i-home"/></svg><span>Inicio</span></button>
+      <button class="rail-btn" id="tRecents" aria-label="Apps recientes" hidden><svg class="ico"><use href="#i-grid"/></svg><span>Recientes</span></button>
       <button class="rail-btn danger" id="tEnd" aria-label="Desconectar"><svg class="ico"><use href="#i-hang"/></svg><span>Salir</span></button>
     </nav>
 

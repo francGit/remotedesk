@@ -76,6 +76,12 @@ async function loadInfo() {
   $('hostPart').hidden = !info.canHost;
   document.body.classList.toggle('viewer-only', !info.canHost);
   renderDevices(info.devices);
+  if (info.platform === 'android') {
+    // Android asks for the screen on each session; only touch needs a setting.
+    $('permTitle').textContent = 'Para que te controlen';
+    $('permScreen').hidden = true;
+    $('permInputText').textContent = 'Accesibilidad: tocar y escribir';
+  }
   if (info.canHost) checkPermissions();
 }
 
@@ -187,6 +193,7 @@ document.querySelectorAll('[data-perm]').forEach((b) => {
   b.onclick = () => invoke('request_permission', { kind: b.dataset.perm });
 });
 window.addEventListener('focus', () => state.info?.canHost && checkPermissions());
+document.addEventListener('visibilitychange', () => !document.hidden && state.info?.canHost && checkPermissions());
 
 // Mobile data → start in the low-bandwidth preset.
 if (navigator.connection && navigator.connection.type === 'cellular') $('quality').value = 'Low';
@@ -363,6 +370,9 @@ function openSession() {
   $('stageMsg').textContent = 'Esperando imagen…';
   view.scale = 1;
   $('tKeyboard').hidden = !isTouch;
+  for (const b of ['tBack', 'tHome', 'tRecents']) $(b).hidden = true;
+  $('tClip').hidden = false;
+  $('tFiles').hidden = false;
   $('tMode').hidden = !isTouch;
   ptr.x = 0.5;
   ptr.y = 0.5;
@@ -404,6 +414,13 @@ $('tEnd').onclick = () => {
   invoke('disconnect', { session: state.viewer.id });
   closeSession();
 };
+const androidKey = (key) => {
+  sendInput({ t: 'Key', key, down: true });
+  sendInput({ t: 'Key', key, down: false });
+};
+$('tBack').onclick = () => androidKey('AndroidBack');
+$('tHome').onclick = () => androidKey('AndroidHome');
+$('tRecents').onclick = () => androidKey('AndroidRecents');
 $('tChat').onclick = () => openDrawer(state.viewer.id, 'chat');
 $('tFiles').onclick = () => openDrawer(state.viewer.id, 'files');
 $('tClip').onclick = async () => {
@@ -1016,6 +1033,11 @@ T.event.listen('session', ({ payload: ev }) => {
         Object.assign(state.viewer, { monitors: ev.monitors, current: ev.current });
         $('tMonitor').hidden = ev.monitors < 2;
         $('tMonitorText').textContent = `Pantalla ${ev.current + 1}`;
+        // Controlling a phone: Android's own buttons instead of clipboard and files.
+        for (const b of ['tBack', 'tHome', 'tRecents']) $(b).hidden = !ev.touch;
+        $('tClip').hidden = ev.touch;
+        $('tFiles').hidden = ev.touch;
+        if (ev.touch && !$('stageMsg').hidden) $('stageMsg').textContent = 'Esperando que acepten «Empezar» en el celular…';
       }
       break;
     case 'chat': {

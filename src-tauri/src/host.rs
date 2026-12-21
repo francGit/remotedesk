@@ -1,18 +1,24 @@
 //! The side being controlled (macOS and Windows).
 
 use std::collections::HashMap;
-use std::sync::{atomic::Ordering, Arc, Mutex};
+#[cfg(desktop)]
+use std::sync::{atomic::Ordering, Arc};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
+#[cfg(desktop)]
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use iroh::endpoint::Connection;
 use rand::RngCore;
 use tauri::{AppHandle, Manager};
 
+#[cfg(desktop)]
 use crate::capture::{self, Controls};
 use crate::peer::{self, Event, Role, Session, STREAM_FILE, STREAM_VIDEO};
-use crate::proto::{self, Answer, Challenge, Input, MouseButton, Msg, Verdict};
+use crate::proto::{self, Answer, Challenge, Input, Msg, Verdict};
+#[cfg(desktop)]
+use crate::proto::MouseButton;
 use crate::AppState;
 
 /// Failed attempts per viewer, to slow down password guessing.
@@ -88,21 +94,39 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     let id = state.add_session(Session { role: Role::Host, peer_name: viewer_name.clone(), conn: conn.clone(), out: out.clone() });
     peer::emit(&app, id, Event::Started { role: Role::Host, peer: viewer_name });
     peer::spawn_path_reporter(app.clone(), id, conn.clone());
+    #[cfg(desktop)]
     let clip = Arc::new(Mutex::new(String::new()));
+    #[cfg(desktop)]
     peer::spawn_clipboard_sync(conn.clone(), out.clone(), clip.clone());
 
+    #[cfg(desktop)]
     let controls = Arc::new(Controls::default());
+    #[cfg(desktop)]
     controls.set_quality(proto::Quality::Auto);
+    #[cfg(desktop)]
     let names = capture::monitor_names();
     // Cached so mouse moves do not enumerate displays every time.
+    #[cfg(desktop)]
     let rect = Arc::new(Mutex::new(capture::monitor_rect(0).map(|r| (r.x, r.y, r.width, r.height))));
+    #[cfg(desktop)]
     spawn_cursor_reporter(app.clone(), conn.clone(), out.clone(), rect.clone());
-    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: 0, name: names.first().cloned().unwrap_or_default() });
+    #[cfg(desktop)]
+    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: 0, name: names.first().cloned().unwrap_or_default(), touch: false });
 
     // Video: encoder thread → channel → one unidirectional stream.
+    #[cfg(desktop)]
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
+    #[cfg(desktop)]
     let enc_controls = controls.clone();
+    #[cfg(desktop)]
     std::thread::spawn(move || capture::run(enc_controls, tx));
+    // Android: the phone's user must accept "start recording" first.
+    #[cfg(target_os = "android")]
+    let mut rx = crate::android::start_capture(proto::Quality::Auto)?;
+    #[cfg(target_os = "android")]
+    let _ = out.send(Msg::Screen { monitors: 1, current: 0, name: "Android".into(), touch: true });
+    #[cfg(target_os = "android")]
+    let mut touch = crate::android::Touch::default();
     let video_conn = conn.clone();
     tokio::spawn(async move {
         let Ok(mut vs) = video_conn.open_uni().await else { return };
@@ -114,6 +138,9 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
                 break;
             }
         }
+        // Sharing refused or stopped on the phone: end the session.
+        #[cfg(target_os = "android")]
+        video_conn.close(0u32.into(), b"capture ended");
     });
 
     // Files from the viewer.
@@ -139,18 +166,31 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
         loop {
             let msg: Msg = proto::read_msg(&mut recv).await?;
             match msg {
+                #[cfg(target_os = "android")]
+                Msg::Input(Input::Quality { quality }) => crate::android::set_quality(quality),
+                #[cfg(target_os = "android")]
+                Msg::Input(Input::Keyframe) => crate::android::request_keyframe(),
+                #[cfg(target_os = "android")]
+                Msg::Input(input) => touch.input(input),
+                #[cfg(target_os = "android")]
+                Msg::Clipboard(_) => {}
+                #[cfg(desktop)]
                 Msg::Input(Input::Quality { quality }) => controls.set_quality(quality),
+                #[cfg(desktop)]
                 Msg::Input(Input::Keyframe) => controls.keyframe.store(true, Ordering::Relaxed),
+                #[cfg(desktop)]
                 Msg::Input(Input::Monitor { index }) => {
                     let names = capture::monitor_names();
                     let index = index.min(names.len().saturating_sub(1) as u32);
                     controls.monitor.store(index, Ordering::Relaxed);
                     *rect.lock().unwrap() = capture::monitor_rect(index).map(|r| (r.x, r.y, r.width, r.height));
                     controls.keyframe.store(true, Ordering::Relaxed);
-                    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: index, name: names.get(index as usize).cloned().unwrap_or_default() });
+                    let _ = out.send(Msg::Screen { monitors: names.len() as u32, current: index, name: names.get(index as usize).cloned().unwrap_or_default(), touch: false });
                 }
+                #[cfg(desktop)]
                 Msg::Input(input) => inject(&app, input, *rect.lock().unwrap()),
                 Msg::Chat(text) => peer::emit(&app, id, Event::Chat { from_me: false, text }),
+                #[cfg(desktop)]
                 Msg::Clipboard(text) => peer::set_clipboard(&text, &clip),
                 Msg::Screen { .. } | Msg::Cursor { .. } => {}
             }
@@ -158,7 +198,10 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     }
     .await;
 
+    #[cfg(desktop)]
     controls.stop.store(true, Ordering::Relaxed);
+    #[cfg(target_os = "android")]
+    crate::android::stop_capture();
     state.remove_session(id);
     let reason = if conn.close_reason().is_some() { "La sesión terminó." } else { "Conexión perdida." };
     peer::emit(&app, id, Event::Ended { reason: reason.into() });
@@ -166,6 +209,7 @@ pub async fn handle(app: AppHandle, conn: Connection) -> Result<()> {
     result
 }
 
+#[cfg(desktop)]
 /// Sends the pointer position to the viewer whenever it changes, so the
 /// trackpad cursor drawn on the phone matches the real one.
 fn spawn_cursor_reporter(app: AppHandle, conn: Connection, out: tokio::sync::mpsc::UnboundedSender<Msg>, rect: Arc<Mutex<Option<(i32, i32, u32, u32)>>>) {
@@ -193,6 +237,7 @@ fn spawn_cursor_reporter(app: AppHandle, conn: Connection, out: tokio::sync::mps
     });
 }
 
+#[cfg(desktop)]
 fn with_enigo<T>(slot: &mut Option<Enigo>, f: impl FnOnce(&mut Enigo) -> T) -> Option<T> {
     if slot.is_none() {
         // No system prompt per click: the home screen shows the missing permission.
@@ -201,11 +246,13 @@ fn with_enigo<T>(slot: &mut Option<Enigo>, f: impl FnOnce(&mut Enigo) -> T) -> O
     slot.as_mut().map(f)
 }
 
+#[cfg(desktop)]
 thread_local! {
     static ENIGO: std::cell::RefCell<Option<Enigo>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Input runs on the main thread: macOS keyboard layout APIs require it.
+#[cfg(desktop)]
 fn inject(app: &AppHandle, input: Input, rect: Option<(i32, i32, u32, u32)>) {
     let _ = app.run_on_main_thread(move || {
         ENIGO.with(|cell| {
@@ -251,6 +298,7 @@ fn inject(app: &AppHandle, input: Input, rect: Option<(i32, i32, u32, u32)>) {
 }
 
 /// Maps a browser `KeyboardEvent.key` value to a key.
+#[cfg(desktop)]
 fn key_from_name(name: &str) -> Option<Key> {
     let mut chars = name.chars();
     if let (Some(c), None) = (chars.next(), chars.clone().next()) {

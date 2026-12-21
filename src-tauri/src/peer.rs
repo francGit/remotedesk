@@ -36,7 +36,7 @@ pub struct Session {
 pub enum Event {
     Started { role: Role, peer: String },
     Path { relay: bool, rtt_ms: u64 },
-    Screen { monitors: u32, current: u32, name: String },
+    Screen { monitors: u32, current: u32, name: String, touch: bool },
     Cursor { x: f32, y: f32 },
     Chat { from_me: bool, text: String },
     Clipboard { text: String },
