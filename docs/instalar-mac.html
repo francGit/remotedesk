@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instalar RemoteDesk en Mac</title>
+<style>
+  :root { --ground:#f1efea; --card:#fbfaf7; --line:#e6e2da; --ink:#1b1916; --ink2:#57524a; --ink3:#6f695f; --coral:#e2603f; --tint:#fbe6de; --butter:#f6e38b; --blue:#0a7aff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ground); color:var(--ink); font:400 16px/1.55 -apple-system, system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing:antialiased; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+  h1 { font-size: 34px; letter-spacing:-.02em; margin:0 0 8px; }
+  .lede { color:var(--ink2); font-size:18px; max-width: 60ch; margin:0 0 24px; }
+  .warn { background:var(--tint); border:1px solid #f3cbbd; border-radius:18px; padding:16px 18px; color:#8f3a22; margin-bottom:28px; }
+  .warn b { color:#6f2a17; }
+  .req { display:flex; flex-wrap:wrap; gap:8px; margin: 0 0 36px; }
+  .req span { background:#fff; border:1px solid var(--line); border-radius:999px; padding:6px 12px; font-size:14px; color:var(--ink2); }
+  ol.steps { list-style:none; margin:0; padding:0; counter-reset: s; display:grid; gap:18px; }
+  ol.steps > li { counter-increment: s; background:var(--card); border:1px solid var(--line); border-radius:22px; padding:22px; display:grid; grid-template-columns: 1fr 1fr; gap:22px; align-items:center; }
+  .num { width:34px; height:34px; border-radius:999px; background:var(--ink); color:#fff; display:grid; place-items:center; font-weight:600; margin-bottom:10px; }
+  h2 { font-size:20px; margin:0 0 6px; letter-spacing:-.01em; }
+  p { margin:0 0 8px; color:var(--ink2); }
+  code { font: 500 14px ui-monospace, "SF Mono", Menlo, monospace; background:#efece6; padding:2px 6px; border-radius:6px; color:var(--ink); }
+  pre { font: 500 13.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background:var(--ink); color:#f4f1ea; padding:14px 16px; border-radius:14px; overflow-x:auto; margin:8px 0 0; }
+  .hl { background: var(--butter); padding: 0 4px; border-radius: 4px; color: var(--ink); }
+
+  /* Illustrations: simplified drawings of what the screen shows. */
+  .fig { background:#dfe6ee; border-radius:16px; padding:18px; display:grid; place-items:center; min-height:220px; position:relative; }
+  .fig small { position:absolute; bottom:8px; right:12px; font-size:11px; color:#6b7a8c; }
+  .dlg { width: 270px; background: rgba(246,246,246,.98); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.22), 0 0 0 .5px rgba(0,0,0,.15); padding: 18px 16px 14px; text-align:center; font-size:12.5px; color:#222; }
+  .dlg .ico { width:48px; height:48px; margin:0 auto 10px; border-radius:11px; background:#1f1d1a; display:grid; place-items:center; }
+  .dlg .ico svg { width:30px; height:30px; stroke:#e2603f; fill:none; stroke-width:2.2; stroke-linecap:round; }
+  .dlg b { display:block; font-size:13px; margin-bottom:6px; }
+  .dlg p { font-size:11.5px; color:#444; margin:0 0 12px; }
+  .dlg .btns { display:grid; gap:6px; }
+  .dlg .btns span { display:block; padding:5px; border-radius:7px; background:#e3e3e3; font-size:12.5px; }
+  .dlg .btns span.pri { background: var(--blue); color:#fff; }
+  .dlg .btns span.target { outline: 3px solid var(--coral); outline-offset: 2px; }
+  .win { width: 100%; max-width: 360px; background:#fff; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.18); overflow:hidden; font-size:12px; color:#222; }
+  .win .bar { height:26px; background:#ececec; display:flex; gap:6px; align-items:center; padding:0 10px; }
+  .win .bar i { width:10px; height:10px; border-radius:50%; background:#ff5f57; } .win .bar i+i { background:#febc2e; } .win .bar i+i+i { background:#28c840; }
+  .win .body { display:grid; grid-template-columns: 110px 1fr; min-height: 170px; }
+  .win .side { background:#f3f3f3; padding:8px; display:grid; gap:3px; align-content:start; }
+  .win .side span { padding:4px 6px; border-radius:6px; font-size:11px; color:#333; }
+  .win .side span.on { background: var(--blue); color:#fff; }
+  .win .pane { padding:10px 12px; }
+  .win .pane h4 { margin:0 0 8px; font-size:12.5px; }
+  .win .row { background:#f6f6f6; border-radius:8px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:11px; }
+  .win .row .b { background:#e3e3e3; border-radius:6px; padding:3px 8px; white-space:nowrap; }
+  .win .row .b.target { outline:3px solid var(--coral); outline-offset:2px; background:#fff; }
+  .finder { width:100%; max-width:360px; display:flex; align-items:center; justify-content:center; gap:22px; background:#fff; border-radius:12px; padding:26px 16px; box-shadow:0 10px 30px rgba(0,0,0,.18); }
+  .app-ico { text-align:center; font-size:11.5px; }
+  .app-ico div { width:64px; height:64px; border-radius:15px; background:#1f1d1a; display:grid; place-items:center; margin:0 auto 6px; }
+  .app-ico div svg { width:38px; height:38px; stroke:#e2603f; fill:none; stroke-width:2.2; stroke-linecap:round; }
+  .folder div { background:#5aa9f8; border-radius:10px; }
+  .arrow { font-size:28px; color:var(--coral); }
+  .toggle { display:inline-block; width:28px; height:16px; border-radius:99px; background:#34c759; position:relative; vertical-align:middle; }
+  .toggle::after { content:""; position:absolute; right:2px; top:2px; width:12px; height:12px; border-radius:50%; background:#fff; }
+  .alt { margin-top:36px; background:var(--card); border:1px solid var(--line); border-radius:22px; padding:22px; }
+  footer { margin-top:28px; color:var(--ink3); font-size:13.5px; }
+  @media (max-width: 720px) { ol.steps > li { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Instalar RemoteDesk en tu Mac</h1>
+  <p class="lede">RemoteDesk no está firmada por Apple, así que macOS la bloquea la primera vez. Estos pasos le dicen a tu Mac que confías en ella. Solo se hace una vez.</p>
+
+  <div class="warn"><b>Bajo tu responsabilidad.</b> Instala RemoteDesk solo si la recibiste de alguien en quien confías. Al abrirla con «Abrir igualmente» saltas la comprobación de Apple, y la app podrá ver tu pantalla y usar el ratón y el teclado cuando le des esos permisos.</div>
+
+  <div class="req"><span>macOS 13.3 o más nuevo</span><span>Mac con Apple Silicon o Intel</span><span>Conexión a internet</span></div>
+
+  <ol class="steps">
+    <li>
+      <div>
+        <div class="num">1</div>
+        <h2>Descomprime y muévela a Aplicaciones</h2>
+        <p>Haz doble clic en <code>RemoteDesk-macos-universal.zip</code>. Aparece <b>RemoteDesk</b>.</p>
+        <p>Arrástrala a la carpeta <b>Aplicaciones</b>.</p>
+      </div>
+      <div class="fig">
+        <div class="finder">
+          <div class="app-ico"><div><svg viewBox="0 0 24 24"><path d="M6 6.5a8 8 0 0 0 0 11M9.5 9a4 4 0 0 0 0 6"/><circle cx="15" cy="12" r="3"/></svg></div>RemoteDesk</div>
+          <span class="arrow">→</span>
+          <div class="app-ico folder"><div></div>Aplicaciones</div>
+        </div>
+        <small>Ilustración</small>
+      </div>
+    </li>
+
+    <li>
+      <div>
+        <div class="num">2</div>
+        <h2>Ábrela una vez y pulsa «Listo»</h2>
+        <p>Abre RemoteDesk desde Aplicaciones. macOS dirá que no pudo verificarla.</p>
+        <p>Pulsa <span class="hl">Listo</span>. <b>No</b> pulses «Trasladar a la papelera».</p>
+      </div>
+      <div class="fig">
+        <div class="dlg">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M6 6.5a8 8 0 0 0 0 11M9.5 9a4 4 0 0 0 0 6"/><circle cx="15" cy="12" r="3"/></svg></div>
+          <b>No se abrió «RemoteDesk»</b>
+          <p>Apple no pudo verificar que «RemoteDesk» esté libre de malware que pueda dañar tu Mac o comprometer tu privacidad.</p>
+          <div class="btns"><span class="pri target">Listo</span><span>Trasladar a la papelera</span></div>
+        </div>
+        <small>Ilustración</small>
+      </div>
+    </li>
+
+    <li>
+      <div>
+        <div class="num">3</div>
+        <h2>Permítela en Privacidad y seguridad</h2>
+        <p>Abre <b>Ajustes del Sistema › Privacidad y seguridad</b> y baja hasta <b>Seguridad</b>.</p>
+        <p>Junto a «Se bloqueó el uso de RemoteDesk…», pulsa <span class="hl">Abrir igualmente</span> y confirma con tu contraseña o Touch ID.</p>
+        <p>Este botón solo aparece durante una hora después del paso 2.</p>
+      </div>
+      <div class="fig">
+        <div class="win">
+          <div class="bar"><i></i><i></i><i></i></div>
+          <div class="body">
+            <div class="side"><span>General</span><span>Accesibilidad</span><span class="on">Privacidad y seguridad</span><span>Pantalla de bloqueo</span></div>
+            <div class="pane">
+              <h4>Seguridad</h4>
+              <div class="row" style="margin-bottom:6px"><span>Permitir aplicaciones de</span><span>App Store y desarrolladores conocidos</span></div>
+              <div class="row"><span>Se bloqueó el uso de «RemoteDesk» porque no es de un desarrollador identificado.</span><span class="b target">Abrir igualmente</span></div>
+            </div>
+          </div>
+        </div>
+        <small>Ilustración</small>
+      </div>
+    </li>
+
+    <li>
+      <div>
+        <div class="num">4</div>
+        <h2>Confirma «Abrir igualmente»</h2>
+        <p>macOS pregunta una última vez. Pulsa <span class="hl">Abrir igualmente</span>.</p>
+        <p>Desde ahora RemoteDesk abre normal, con doble clic.</p>
+      </div>
+      <div class="fig">
+        <div class="dlg">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M6 6.5a8 8 0 0 0 0 11M9.5 9a4 4 0 0 0 0 6"/><circle cx="15" cy="12" r="3"/></svg></div>
+          <b>¿Abrir «RemoteDesk»?</b>
+          <p>Apple no pudo verificar que «RemoteDesk» esté libre de malware. Ábrela solo si confías en su origen.</p>
+          <div class="btns"><span class="pri target">Abrir igualmente</span><span>Trasladar a la papelera</span><span>Listo</span></div>
+        </div>
+        <small>Ilustración</small>
+      </div>
+    </li>
+
+    <li>
+      <div>
+        <div class="num">5</div>
+        <h2>Da los dos permisos para que te controlen</h2>
+        <p>En RemoteDesk, la tarjeta <b>Permisos de macOS</b> tiene dos botones <span class="hl">Activar</span>.</p>
+        <p><b>Grabación de pantalla</b>: para que se vea tu pantalla. <b>Accesibilidad</b>: para mover el ratón y escribir.</p>
+        <p>Enciende RemoteDesk en cada lista. Si macOS lo pide, elige «Salir y volver a abrir».</p>
+        <p>Si solo vas a controlar otros equipos desde esta Mac, puedes saltarte este paso.</p>
+      </div>
+      <div class="fig">
+        <div class="win">
+          <div class="bar"><i></i><i></i><i></i></div>
+          <div class="body">
+            <div class="side"><span class="on">Privacidad y seguridad</span><span>Accesibilidad</span><span>Grabación de pantalla</span></div>
+            <div class="pane">
+              <h4>Grabación de pantalla</h4>
+              <div class="row" style="margin-bottom:6px"><span>RemoteDesk</span><span class="toggle"></span></div>
+              <h4 style="margin-top:12px">Accesibilidad</h4>
+              <div class="row"><span>RemoteDesk</span><span class="toggle"></span></div>
+            </div>
+          </div>
+        </div>
+        <small>Ilustración</small>
+      </div>
+    </li>
+  </ol>
+
+  <section class="alt">
+    <h2>Otra forma: con la Terminal</h2>
+    <p>Si no aparece «Abrir igualmente», abre <b>Terminal</b> (en Aplicaciones › Utilidades), pega esta línea y pulsa Enter. Quita la marca de «descargado de internet» solo a RemoteDesk:</p>
+    <pre>xattr -dr com.apple.quarantine /Applications/RemoteDesk.app</pre>
+    <p style="margin-top:10px">Después abre RemoteDesk normal y sigue con el paso 5.</p>
+  </section>
+
+  <section class="alt">
+    <h2>Si algo no funciona</h2>
+    <p><b>El otro ve la pantalla negra o solo el fondo:</b> falta Grabación de pantalla. Actívalo y vuelve a abrir RemoteDesk.</p>
+    <p><b>Ven la pantalla pero no pueden hacer clic:</b> falta Accesibilidad.</p>
+    <p><b>Los permisos están encendidos pero RemoteDesk dice que faltan:</b> son de una versión anterior. Quita RemoteDesk de las dos listas con «−», ábrela otra vez y dale los permisos de nuevo.</p>
+  </section>
+
+  <footer>Las figuras son ilustraciones simplificadas; los textos exactos pueden cambiar un poco según tu versión de macOS.</footer>
+</main>
+</body>
+</html>
