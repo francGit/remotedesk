@@ -3,6 +3,50 @@
 Escritorio remoto personal en Rust (Tauri 2), sin cuentas ni servidores propios.
 macOS y Windows pueden **controlar y ser controlados**; Android **controla**.
 
+## Instalación
+
+Descarga el instalador de tu sistema en **[Releases](https://github.com/francGit/remotedesk/releases/latest)**. Se instala bajo tu responsabilidad: la app no está firmada por Apple ni por Microsoft.
+
+### macOS 13.3 o más nuevo (Apple Silicon e Intel)
+
+1. Descarga `RemoteDesk-macos-universal.zip` y descomprímelo con doble clic.
+2. Arrastra **RemoteDesk** a la carpeta **Aplicaciones**.
+3. Ábrela. macOS dirá que no pudo verificarla: pulsa **Listo** (no «Trasladar a la papelera»).
+4. Ve a **Ajustes del Sistema › Privacidad y seguridad**, baja a **Seguridad** y pulsa **Abrir igualmente** junto a «Se bloqueó el uso de RemoteDesk». Confirma con tu contraseña o Touch ID. El botón solo aparece durante una hora después del paso 3.
+5. En el aviso final pulsa **Abrir igualmente**. Desde ahora abre normal.
+6. Para que te puedan controlar, en la tarjeta **Permisos de macOS** de la app pulsa **Activar** en **Grabación de pantalla** y en **Accesibilidad**, y enciende RemoteDesk en cada lista. Si solo vas a controlar otros equipos, sáltate este paso.
+
+Si no aparece «Abrir igualmente», abre Terminal y ejecuta:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/RemoteDesk.app
+```
+
+<details>
+<summary>Guía con ilustraciones</summary>
+
+![Guía de instalación en Mac](docs/img/instalar-mac.png)
+
+</details>
+
+### Windows 10/11 (x64)
+
+1. Descarga y ejecuta `RemoteDesk-windows-x64-setup.exe`.
+2. Si aparece **Windows protegió tu PC** (SmartScreen), pulsa **Más información › Ejecutar de todas formas**.
+3. Abre RemoteDesk desde el menú Inicio. No necesita permisos extra.
+
+### Android 7 o más nuevo (solo para controlar)
+
+1. Descarga `RemoteDesk-android-arm64.apk` en el celular.
+2. Ábrelo. Si Android lo pide, permite **Instalar apps desconocidas** para el navegador o el gestor de archivos que uses.
+3. Pulsa **Instalar**. Si Play Protect avisa, elige **Instalar de todas formas**.
+
+### Si algo no funciona
+
+- **El otro ve la pantalla negra o solo el fondo:** falta Grabación de pantalla en la Mac.
+- **Ven la pantalla pero no pueden hacer clic:** falta Accesibilidad en la Mac.
+- **Los permisos están encendidos pero la app dice que faltan:** son de una versión anterior. Quita RemoteDesk de las dos listas con «−», ábrela otra vez y dale los permisos de nuevo.
+
 ## Cómo conecta sin servidor
 
 Cada equipo tiene una clave criptográfica propia: su **ID es esa clave**.
@@ -16,14 +60,16 @@ En la sesión, la etiqueta arriba a la izquierda dice `Directo` o `Relay` y la l
 
 ## Uso
 
-- En el equipo a controlar: abre RemoteDesk y lee **ID** y **contraseña** (o «Copiar ID» / QR).
-- En el otro equipo o el celular: pega el ID, escribe la contraseña y pulsa **Conectar**.
+- En el equipo a controlar: abre RemoteDesk y lee el **ID de 9 números** y la **contraseña** (o «Copiar ID»).
+- En el otro equipo o el celular: escribe el ID, escribe la contraseña y pulsa **Conectar**.
   Con «Guardar en Mis equipos», la próxima vez entras con un toque (acceso desatendido).
 - «Fijar» pone una contraseña fija; el botón de recargar genera otra al azar.
 - Cerrar la ventana la oculta: sigue accesible desde el icono de la barra de menús / bandeja.
 
-Celular: toque = clic, mantener = clic derecho, arrastrar = arrastrar,
-dos dedos = desplazar, pellizcar = zoom. «Teclado» abre el teclado y teclas especiales.
+Celular, modo **Trackpad** (por defecto): deslizar un dedo mueve el puntero, tocar = clic,
+dos toques = doble clic, dos toques y arrastrar = arrastrar, tocar con dos dedos = clic derecho,
+deslizar dos dedos = scroll, pellizcar = zoom. El modo **Toque directo** hace clic donde tocas.
+«Teclado» abre el teclado y teclas especiales.
 Calidad «Datos» (auto-elegida con datos móviles) usa ~0,2–1,5 Mbit/s y no envía nada si la pantalla no cambia.
 
 ### Permisos en macOS (equipo controlado)
